@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Palette "Ink & Rust" — neutral paper, cool ink text, rust accent reserved for state (active, changed, dirty, focus). Links move to a dedicated `--link` blue; search matches use a yellow highlight. Muted text and accent now pass WCAG AA in both themes
+
 ## [1.2.0] - 2026-05-12
 
 링크 그래프 시각화. v1.1.0에서 만든 인덱스를 대시보드 미니 그래프로 노출 — 문서 의존성을 한눈에 본다. 뷰어 한도/안정화 + 마크다운 소프트 줄바꿈 + 라이선스 전환.

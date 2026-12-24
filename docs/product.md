@@ -105,7 +105,7 @@ md 문서가 `src/components/Chart.tsx`를 언급하면 링크로 인식. 코드
 
 Claude(warm cream/coral) 계열과의 시각적 혼동을 줄이기 위한 최소 개편을 v1.1.0 트랙과 함께 진행한다. 팔레트·폰트·IA 전면 교체가 아니라, 기조("차분한 도구", "문서가 인터페이스")는 유지한 채 브랜드 포인트만 정돈.
 
-- **팔레트 cool-shift** — neutral chroma 살짝 감소, rust accent 유지. 상세는 [`design/design.md`](./design/design.md) "Palette — Cool-shift" 섹션.
+- **팔레트 cool-shift** — neutral chroma 살짝 감소, rust accent 유지. 이후 Ink & Rust 팔레트로 교체됨 — [`design/design.md`](./design/design.md) "Color".
 - **로고 마침표** — `vibe` Instrument Serif italic 끝에 accent 색 `.` 추가. 앱 아이콘·파비콘·DMG·About 모달 일관 반영.
 
 대시보드 전면 개편안(ActionCard, Activity timeline, Actor 탐지, cool ink/paper 전체 전복)은 [`design/vibe-design-system-v2-proposal.md`](./design/vibe-design-system-v2-proposal.md)에 **deferred로 보관**. markdown 1급 시민 기능(그래프 뷰, 링크 탐색 등)이 새로운 surface를 만들면 그때 이 제안서를 재료로 꺼내 재설계한다. 지금은 조용한 도구 기조가 우선.

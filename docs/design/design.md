@@ -9,9 +9,9 @@
 
 ## Aesthetic Direction
 
-- **Direction:** Brutally Minimal with warm organic undertones
+- **Direction:** Brutally Minimal — cool ink on neutral paper, one warm rust signal
 - **Decoration level:** Minimal — UI chrome disappears, content is everything
-- **Mood:** A reading surface, not an IDE. Warm paper, not cold terminal. The tool recedes. The code fills the window and nothing fights it.
+- **Mood:** A reading surface, not an IDE. Printed manual, not terminal. The tool recedes. The code fills the window and nothing fights it.
 - **Design insight:** Every dev tool competes to be the primary environment — dense, powerful, loaded with debuggers and build tools. When coding with AI, you don't need any of that. The real collaboration happens through documents. Vibe's design reflects this: *more ambient* than the category norm — readable, calm, focused on documents and context rather than controls.
 
 ## Typography
@@ -30,69 +30,45 @@
 
 ## Color
 
-- **Approach:** Restrained — warm neutrals, single rust accent for active/live states
+- **Approach:** Ink & Rust — 중성 종이 바탕, 차가운 먹색 글자, rust 액센트는 상태에만. 색마다 역할을 하나씩 맡긴다.
+- **역할 분리:**
+  - `--accent` (rust) — 활성 파일, 변경 표시, 미저장, 포커스, 로고 마침표. 바뀐 것과 지금 보고 있는 것.
+  - `--link` (blue) — 마크다운 링크, 백링크·깨진 링크 출처 경로, 링크 그래프 노드. 다른 문서로 가는 길.
+  - `--search-match` / `--search-current` (yellow) — 검색 결과 형광. 변경 표시와 섞이지 않게 rust를 쓰지 않는다.
+- **Claude 계열과 구분:** 아이보리 바탕 + 따뜻한 먹 조합(Claude/Anthropic)을 피한다. 바탕은 중성, 정체성은 차가운 먹 글자와 rust 액센트의 대비에서 나온다.
+- **대비:** 본문 글자·`--muted`·`--accent`·`--link`는 `--surface` 위에서 WCAG AA 4.5:1 이상.
 
 ### Light — Daylight (default)
 
 ```css
---bg:          #F5F0E8;  /* aged paper */
---surface:     #FDFAF4;  /* warm white — viewer pane */
---surface-2:   #EDE8DC;  /* faint fold — titlebar, hover bg */
---text:        #1A1612;  /* near-black with warmth */
---muted:       #8C8070;  /* faded ink — metadata, shortcuts */
---accent:      #C85A2A;  /* rust orange — active file, file-changed, focus */
---accent-sub:  #F0DDD2;  /* rust wash — badge bg, hover state */
---border:      #D9D2C2;  /* old paper edge */
+--bg:          #F5F5F3;  /* neutral paper */
+--surface:     #FFFFFF;  /* viewer pane */
+--surface-2:   #EBEBE8;  /* titlebar, hover bg */
+--text:        #17202A;  /* cool ink — 16.5:1 */
+--muted:       #5F6670;  /* metadata, shortcuts — 5.8:1 */
+--accent:      #C24E1F;  /* rust — 4.8:1 */
+--accent-sub:  #FBEDE6;  /* rust wash — badge bg, selection */
+--link:        #1F5FA8;  /* link blue — 6.4:1 */
+--border:      #DCDDDA;  /* hairline */
+--search-match:   rgba(254, 213, 74, 0.45);
+--search-current: rgba(254, 196, 0, 0.75);
 ```
 
 ### Dark — Midnight
 
 ```css
---bg:          #12100E;  /* warm near-black (NOT cold slate) */
---surface:     #1C1916;  /* dark walnut */
---surface-2:   #242018;  /* slightly lighter */
---text:        #EDE5D8;  /* warm off-white */
---muted:       #7A6F60;  /* dim amber */
---accent:      #E8703A;  /* warm ember */
---accent-sub:  #2A1C12;  /* ember shadow */
---border:      #2E2820;  /* dark seam */
+--bg:          #111315;  /* ink near-black */
+--surface:     #181B1E;
+--surface-2:   #1F2327;
+--text:        #E6E8EA;  /* 14.1:1 */
+--muted:       #8B929A;  /* 5.5:1 */
+--accent:      #EC7A45;  /* warm ember — 6.1:1 */
+--accent-sub:  #2B1B13;  /* ember shadow */
+--link:        #7FB0E6;  /* 7.6:1 */
+--border:      #2A2F34;
+--search-match:   rgba(254, 213, 74, 0.22);
+--search-current: rgba(254, 213, 74, 0.45);
 ```
-
-### Palette — Cool-shift (2026-04-19, current)
-
-Claude(warm cream/coral) 계열과의 시각적 분리 및 브랜드 명료화를 위한 미세 조정. rust accent는 유지, "warm paper reading surface" 기조는 유지하되 neutral의 chroma를 살짝 낮춤. 2026-04-04 팔레트는 위에 이력으로 보존.
-
-#### Light — Daylight (cool-shift)
-
-```css
---bg:          #F4F3EF;  /* near-white paper, yellow cast 제거 */
---surface:     #FCFBF9;  /* near-white — viewer pane */
---surface-2:   #ECEAE4;  /* neutral fold — titlebar, hover bg */
---text:        #1A1916;  /* near-black, neutral warmth */
---muted:       #7C7874;  /* near-neutral gray — metadata */
---accent:      #C85A2A;  /* rust orange — 유지 (브랜드 시그니처) */
---accent-sub:  #EED8CE;  /* rust wash */
---border:      #D5D1CA;  /* paper edge, 덜 노란 */
-```
-
-**Adjustment (2026-04-19 후속)**: 초기 cool-shift(#F2EEE5 계열)가 "여전히 노란끼가 남음" 피드백. R-B 채널 차이를 5~12 수준으로 축소해 near-neutral off-white로 한 단계 더 눌림. 이전 값: bg=F2EEE5 surface=FAF8F2 surface-2=E9E5D9 muted=857B70 accent-sub=EEDBD2 border=D3CCBE. "warm paper reading surface" 기조는 유지하되 yellow cast는 최소화. rust accent 불변.
-
-#### Dark — Midnight (cool-shift)
-
-```css
---bg:          #131312;  /* near-neutral dark, yellow cast 제거 */
---surface:     #1B1B19;  /* walnut, chroma 더 감소 */
---surface-2:   #22211E;  /* slightly lighter, 덜 노란 */
---text:        #E9E6E0;  /* off-white, near-neutral */
---muted:       #757370;  /* near-neutral gray */
---accent:      #E8703A;  /* warm ember — 유지 */
---accent-sub:  #2A1C12;  /* ember shadow — rust 계열 유지 */
---border:      #2C2A27;  /* dark seam, 덜 노란 */
-```
-
-**Adjustment (2026-04-19 후속)**: 라이트 모드와 동일 방향으로 다크도 yellow cast 축소. 이전 값: bg=131210 surface=1B1917 surface-2=222019 text=EBE5DA muted=77716A border=2C2923. accent / accent-sub(rust ember) 는 불변 — 브랜드 시그니처.
-
-적용은 v1.1.0 브랜딩 트랙에서 CSS 변수 교체. 대시보드·IA 전면 개편은 [`vibe-design-system-v2-proposal.md`](./vibe-design-system-v2-proposal.md)에 보관 (deferred).
 
 ### Semantic
 
@@ -103,7 +79,7 @@ Claude(warm cream/coral) 계열과의 시각적 분리 및 브랜드 명료화�
 --info:     #2A587B  (dark: #4080A8)
 ```
 
-- **Dark mode strategy:** Warm dark, not cold slate. Same hue family as light mode (warm brown-black). Reduce accent saturation slightly. Surfaces use brown-tinted darks, never pure #000 or blue-grays.
+- **Dark mode strategy:** 라이트와 같은 먹 계열의 near-black. 순수 #000은 쓰지 않는다. 바탕이 차가운 만큼 rust ember 액센트가 온기를 맡는다.
 
 ## Logo (추가 — 2026-04-19)
 
@@ -204,3 +180,4 @@ Claude(warm cream/coral) 계열과의 시각적 분리 및 브랜드 명료화�
 | 2026-04-19 | 팔레트 cool-shift (neutral chroma 감소, rust accent 유지) | Claude의 warm cream/coral 팔레트와 시각적으로 가까워져 브랜드 혼동 발생. "warm paper reading surface" 기조는 유지하되 neutral만 덜 따뜻하게. 이전 팔레트는 섹션으로 보존. |
 | 2026-04-19 | 로고 마침표 — normal weight, accent 색 고정 | "액션이 완결되는 지점"의 브랜드 시그니처. 로고 타이포(Instrument Serif italic)는 유지. 앱 아이콘·파비콘·DMG·About 모달 일관 반영 필요. |
 | 2026-04-19 | 대시보드·IA 전면 개편 defer — markdown 1급 시민(v1.1.0) 우선 | 옵시디언 앵커 함정 경계. 조용한 도구 기조는 단계별로 조정. markdown 기능이 새 surface(그래프, 링크 탐색 등)를 만들면 그때 [`vibe-design-system-v2-proposal.md`](./vibe-design-system-v2-proposal.md)를 재료로 재설계. |
+| 2026-12-06 | 팔레트 Ink & Rust — 중성 종이, 차가운 먹 글자, 링크 파랑·검색 노랑 분리 | cool-shift 뒤에도 라이트 바탕·글자가 Claude/Anthropic 팔레트와 거의 같았고, muted·accent가 AA 미달. rust 하나가 활성·변경·링크·검색을 다 맡아 의미가 섞였다. 참고: awesome-design-md (Perplexity 먹 글자, PlanetScale 주황=행동·파랑=링크, GitBook 단일 액센트). |

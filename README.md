@@ -49,7 +49,7 @@ This is especially useful when returning to a project after an AI session — yo
 
 **Multiple projects** — Register projects and switch between them with Cmd+1–9.
 
-**Dark mode** — Warm walnut-toned dark theme. Toggle with Ctrl+Shift+L.
+**Dark mode** — Ink near-black theme with a warm ember accent. Toggle with Ctrl+Shift+L.
 
 <br>
 

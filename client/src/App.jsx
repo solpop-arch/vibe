@@ -63,7 +63,7 @@ function AboutModal({ onClose }) {
           Tauri v2 · Rust · React + Vite
         </div>
         <a href="https://github.com/solpop-arch/vibe" target="_blank" rel="noreferrer"
-          style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--accent)', textDecoration:'none' }}>
+          style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--link)', textDecoration:'none' }}>
           github.com/solpop-arch/vibe ↗
         </a>
         <button onClick={onClose}

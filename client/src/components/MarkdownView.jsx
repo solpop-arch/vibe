@@ -117,7 +117,7 @@ function InternalLink({ href, children, fileDirPath, rootPath, onLinkOpen }) {
   }
   return (
     <a href={href} onClick={handleClick}
-       style={{ color:'var(--accent)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'pointer' }}>
+       style={{ color:'var(--link)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'pointer' }}>
       {children}
     </a>
   )
@@ -130,7 +130,7 @@ function ExternalLink({ url, children }) {
   }
   return (
     <a href={url} onClick={handleClick}
-       style={{ color:'var(--accent)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'pointer' }}>
+       style={{ color:'var(--link)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'pointer' }}>
       {children}
       <span aria-hidden="true" style={{ fontSize:'0.85em', marginLeft:'2px', opacity:0.65 }}>↗</span>
     </a>
