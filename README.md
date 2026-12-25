@@ -49,7 +49,7 @@ This is especially useful when returning to a project after an AI session — yo
 
 **Multiple projects** — Register projects and switch between them with Cmd+1–9.
 
-**Dark mode** — Ink near-black theme with a warm ember accent. Toggle with Ctrl+Shift+L.
+**Light, dark and color** — Indigo by default, or Rust, each in light and dark. Pick from the Theme button in the footer; ⌘⇧L (Ctrl+Shift+L on Windows/Linux) switches light and dark.
 
 <br>
 

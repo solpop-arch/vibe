@@ -5,21 +5,25 @@
     <link rel="icon" type="image/svg+xml" href="/vibe-mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Vibe</title>
+    <script src="/appearance.js"></script>
     <style>
       :root {
         /* Every stack needs a Korean fallback; code keeps a monospace one ahead of it. */
         --font-ui:    'Geist', 'Apple SD Gothic Neo', -apple-system, sans-serif;
         --font-title: 'Instrument Serif', 'Apple SD Gothic Neo', serif;
         --font-code:  'JetBrains Mono', Menlo, 'Apple SD Gothic Neo', monospace;
-        --bg:         #F5F5F3;
+        /* Palette: Indigo (default). Another palette redefines these nine for
+           light and dark below; add one line to src/palettes.js to offer it. */
+        --bg:         #F6F7F9;
         --surface:    #FFFFFF;
-        --surface-2:  #EBEBE8;
-        --text:       #17202A;
-        --muted:      #5F6670;
-        --accent:     #C24E1F;
-        --accent-sub: #FBEDE6;
-        --link:       #1F5FA8;
-        --border:     #DCDDDA;
+        --surface-2:  #ECEEF2;
+        --text:       #161B26;
+        --muted:      #5B6270;
+        --accent:     #3B4BA8;
+        --accent-sub: #E8EBF8;
+        --link:       var(--accent);
+        --border:     #DDE0E6;
+        /* Shared by every palette. */
         --success:    #3A7D52;
         --warning:    #8F5F14;
         --error:      #9B3030;
@@ -29,7 +33,7 @@
         --scrim:         rgba(17, 19, 21, 0.45);
         --shadow:        rgba(17, 19, 21, 0.12);
         --shadow-strong: rgba(17, 19, 21, 0.2);
-        --on-error:      #FFFFFF;
+        --on-error:      var(--surface);
         /* Fixed category colors: git states, pinned star, file-type dots. */
         --git-untracked: #4DA8A4;
         --git-renamed:   #7B9FD4;
@@ -49,6 +53,34 @@
         --lang-other:    #857B70;
       }
       [data-theme="dark"] {
+        --bg:         #101218;
+        --surface:    #171A22;
+        --surface-2:  #1F232D;
+        --text:       #E6E8EE;
+        --muted:      #8C93A3;
+        --accent:     #8FA3F0;
+        --accent-sub: #1B2038;
+        --link:       var(--accent);
+        --border:     #2A2E3A;
+        --success:    #4A9E68;
+        --warning:    #C89040;
+        --error:      #D96464;
+        --search-match:   rgba(254, 213, 74, 0.22);
+        --search-current: rgba(254, 213, 74, 0.45);
+        --scrim:         rgba(0, 0, 0, 0.55);
+      }
+      [data-palette="rust"] {
+        --bg:         #F5F5F3;
+        --surface:    #FFFFFF;
+        --surface-2:  #EBEBE8;
+        --text:       #17202A;
+        --muted:      #5F6670;
+        --accent:     #C24E1F;
+        --accent-sub: #FBEDE6;
+        --link:       #1F5FA8;
+        --border:     #DCDDDA;
+      }
+      [data-palette="rust"][data-theme="dark"] {
         --bg:         #111315;
         --surface:    #181B1E;
         --surface-2:  #1F2327;
@@ -58,12 +90,6 @@
         --accent-sub: #2B1B13;
         --link:       #7FB0E6;
         --border:     #2A2F34;
-        --success:    #4A9E68;
-        --warning:    #C89040;
-        --error:      #C04848;
-        --search-match:   rgba(254, 213, 74, 0.22);
-        --search-current: rgba(254, 213, 74, 0.45);
-        --scrim:         rgba(0, 0, 0, 0.55);
       }
       .vibe-logo {
         font-family: var(--font-title);

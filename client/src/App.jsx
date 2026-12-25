@@ -5,6 +5,8 @@ import * as api from './api'
 import FileExplorer from './components/FileExplorer'
 import FileViewer from './components/FileViewer'
 import TabBar from './components/TabBar'
+import AppearanceMenu from './components/AppearanceMenu'
+import { loadPalette, PALETTE_KEY } from './palettes'
 import ProjectDashboard from './components/Dashboard'
 import NoRootScreen, { ProjectDropdown } from './components/NoRootScreen'
 import {
@@ -106,6 +108,7 @@ function App() {
   const [explorerAtRoot, setExplorerAtRoot]     = useState(true)
   const [refreshKey, setRefreshKey]             = useState(0)
   const [theme, setTheme]                       = useState(() => localStorage.getItem('vibe-theme') || 'light')
+  const [palette, setPalette]                   = useState(loadPalette)
   const [aboutOpen, setAboutOpen]               = useState(false)
   const [rootPath, setRootPath]                 = useState('')
   const [changedFiles, setChangedFiles]         = useState(new Set())
@@ -167,6 +170,11 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : '')
     localStorage.setItem('vibe-theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-palette', palette)
+    localStorage.setItem(PALETTE_KEY, palette)
+  }, [palette])
 
   useEffect(() => {
     localStorage.setItem('vibe-sidebar-width', String(sidebarWidth))
@@ -767,12 +775,7 @@ function App() {
             onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}
             onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.color='var(--muted)' }}
             style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'1px 6px', fontSize:'11px', cursor:'pointer', transition:'all 150ms' }}>+</button>
-          <button onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')} title="⌘⇧L"
-            onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}
-            onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.color='var(--muted)' }}
-            style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'2px 8px', fontSize:'10px', cursor:'pointer', fontFamily:FONT_UI, transition:'all 150ms' }}>
-            {isDark ? 'Light' : 'Dark'}
-          </button>
+          <AppearanceMenu theme={theme} palette={palette} onTheme={setTheme} onPalette={setPalette} />
           <button onClick={() => setAboutOpen(true)}
             onMouseEnter={e => { e.currentTarget.style.color='var(--text)' }}
             onMouseLeave={e => { e.currentTarget.style.color='var(--muted)' }}

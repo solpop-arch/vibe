@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { FONT_MONO, FONT_SERIF, FONT_UI, LANG_COLORS, gitBadgeFor } from './constants'
+import { PALETTES, DEFAULT_PALETTE } from './palettes'
 
 const SRC = dirname(fileURLToPath(import.meta.url))
 const read = (p) => readFileSync(resolve(SRC, p), 'utf8')
@@ -47,8 +48,26 @@ describe('P1 bundled fonts', () => {
   })
 })
 
-const block = (selector) => html.slice(html.indexOf(`${selector} {`), html.indexOf('}', html.indexOf(`${selector} {`)))
-const hex = (css, name) => css.match(new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`))[1]
+// The declarations of one rule, and what the four palette × brightness combinations resolve to.
+const rule = (selector) => {
+  const at = html.indexOf(`      ${selector} {`)
+  expect(at, selector).toBeGreaterThan(-1)
+  return Object.fromEntries([...html.slice(at, html.indexOf('\n      }', at)).matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map(m => [m[1], m[2]]))
+}
+const RULES = {
+  root: rule(':root'), dark: rule('[data-theme="dark"]'),
+  rust: rule('[data-palette="rust"]'), rustDark: rule('[data-palette="rust"][data-theme="dark"]'),
+}
+const COMBOS = {
+  'indigo light': ['root'], 'indigo dark': ['root', 'dark'],
+  'rust light': ['root', 'rust'], 'rust dark': ['root', 'dark', 'rust', 'rustDark'],
+}
+const resolved = (combo) => {
+  const vars = Object.assign({}, ...COMBOS[combo].map(k => RULES[k]))
+  const value = (name) => vars[name]?.startsWith('var(') ? value(vars[name].slice(6, -1)) : vars[name]
+  return Object.fromEntries(Object.keys(vars).map(name => [name, value(name)]))
+}
+const PALETTE_VARS = ['accent', 'accent-sub', 'bg', 'border', 'link', 'muted', 'surface', 'surface-2', 'text']
 const luminance = (h) => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
     .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -74,11 +93,43 @@ describe('P7 colors', () => {
     for (const name of used) expect(html, name).toContain(`--${name}:`)
     expect(sources().map(([, t]) => t).join()).not.toContain('warning-sub')
   })
-  it('the light warning color reads at 4.5:1 or better on every light ground', () => {
-    const light = block(':root')
-    for (const ground of ['surface', 'bg']) {
-      expect(contrast(hex(light, 'warning'), hex(light, ground)), ground).toBeGreaterThanOrEqual(4.5)
+  it('every palette block sets the same nine colors, listed in PALETTES', () => {
+    for (const name of ['root', 'dark', 'rust', 'rustDark']) {
+      expect(PALETTE_VARS.filter(v => v in RULES[name]), name).toEqual(PALETTE_VARS)
     }
+    for (const { id } of PALETTES) {
+      if (id !== DEFAULT_PALETTE) rule(`[data-palette="${id}"]`), rule(`[data-palette="${id}"][data-theme="dark"]`)
+    }
+  })
+  it('all four combinations define every variable the app uses', () => {
+    const used = new Set(sources().flatMap(([, text]) => [...text.matchAll(/var\(--([a-z0-9-]+)\)/g)].map(m => m[1])))
+    for (const combo of Object.keys(COMBOS)) {
+      const vars = resolved(combo)
+      for (const name of [...PALETTE_VARS, ...used]) expect(vars[name], `${combo} --${name}`).toBeTruthy()
+    }
+  })
+  it('Indigo is the default and Rust keeps its values', () => {
+    expect(resolved('indigo light')).toMatchObject({ accent: '#3B4BA8', link: '#3B4BA8', bg: '#F6F7F9' })
+    expect(resolved('indigo dark')).toMatchObject({ accent: '#8FA3F0', link: '#8FA3F0', bg: '#101218' })
+    expect(resolved('rust light')).toMatchObject({ accent: '#C24E1F', link: '#1F5FA8', bg: '#F5F5F3' })
+    expect(resolved('rust dark')).toMatchObject({ accent: '#EC7A45', link: '#7FB0E6', bg: '#111315' })
+  })
+  it('text reads at 4.5:1 or better in all four combinations', () => {
+    // Rust keeps its original values: its light accent is just under on the tinted grounds.
+    const floor = { 'rust light: accent on bg': 4.3, 'rust light: accent on accent-sub': 4.1 }
+    const low = []
+    for (const combo of Object.keys(COMBOS)) {
+      const v = resolved(combo)
+      const pairs = [
+        ...['text', 'muted', 'accent', 'link', 'warning', 'error'].flatMap(fg => [[fg, 'surface'], [fg, 'bg']]),
+        ['text', 'surface-2'], ['text', 'accent-sub'], ['accent', 'accent-sub'], ['muted', 'surface-2'], ['on-error', 'error'],
+      ]
+      for (const [fg, bg] of pairs) {
+        const ratio = contrast(v[fg], v[bg])
+        if (ratio < (floor[`${combo}: ${fg} on ${bg}`] ?? 4.5)) low.push(`${combo}: ${fg} on ${bg} ${ratio.toFixed(2)}`)
+      }
+    }
+    expect(low).toEqual([])
   })
   it('text is never painted with the hairline color', () => {
     for (const [name, text] of sources()) {

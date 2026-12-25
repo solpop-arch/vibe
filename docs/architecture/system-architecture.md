@@ -482,7 +482,7 @@ cd client && npm run build           # dist/ 출력
 
 - **방향:** Brutally Minimal — 중성 종이 위 차가운 먹 글자, rust 신호 하나. 읽는 도구, IDE 아님.
 - **폰트:** Instrument Serif italic (디렉토리) / Geist (UI) / JetBrains Mono (코드)
-- **색상:** Ink & Rust — rust accent(`#C24E1F` / `#EC7A45`)는 상태, `--link` 파랑은 링크, 노랑은 검색. 상세는 [`design/design.md`](../design/design.md) "Color".
+- **색상:** Ink & Indigo(기본)와 Rust 두 색 벌, 각각 라이트·다크. `--accent`는 상태, `--link`는 링크(Indigo는 accent와 같고 Rust는 파랑), 노랑은 검색. 상세는 [`design/design.md`](../design/design.md) "Color".
 - **레이아웃:** Explorer 240px + Viewer flex. Footer 22px (유일한 persistent chrome). Markdown max-width 72ch.
 - **모션:** Minimal. 150ms hover transitions, 2s badge pulse. Tree navigation과 pane switching은 즉시.
 

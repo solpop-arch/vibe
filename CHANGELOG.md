@@ -12,7 +12,9 @@
 
 ### Changed
 - Larger body text (15px) in documents; wide tables scroll on their own; smaller git status dots
-- Palette "Ink & Rust" — neutral paper, cool ink text, rust accent reserved for state (active, changed, dirty, focus). Links move to a dedicated `--link` blue; search matches use a yellow highlight. Muted text and accent now pass WCAG AA in both themes
+- New default colors: Indigo, with a matching logo dot and app icon. The earlier rust accent stays selectable as "Rust"
+- The footer's Theme button picks light/dark and color in one menu (⌘⇧L still switches light/dark)
+- Easier-to-read muted text and clearer separation between links, changes and search matches
 
 ## [1.2.0] - 2026-05-12
 
