@@ -17,7 +17,8 @@ import ChangedOnDisk from './ChangedOnDisk'
 import ReadError from './ReadError'
 import { usePersistedZoom } from '../hooks/usePersistedZoom'
 import { useFileSearch } from '../hooks/useFileSearch'
-import { restoreScrollTop } from '../restoreScroll'
+import { restoreScrollTop, reapplyOnLoad } from '../restoreScroll'
+import { scrollToAnchor } from '../markdownAnchors'
 import { resolveKey, EDIT_PADDING_PX, LINE_HEIGHT_PX, FONT_MONO, EXT_TO_DISPLAY, HIGHLIGHT_SIZE_LIMIT } from '../constants'
 
 const lineStart = (text, line) => {
@@ -140,7 +141,13 @@ const FileViewer = ({
       if (isMd) {
         const el = scrollContainerRef.current
         if (!el) return
-        if (pending.type !== 'md') el.scrollTop = 0
+        if (pending.type === 'anchor') {
+          const jump = () => scrollToAnchor(el.querySelector('.md-body'), pending.hash)
+          el.scrollTop = 0
+          jump()
+          reapplyOnLoad(el, jump)
+        }
+        else if (pending.type !== 'md') el.scrollTop = 0
         else if (pending.top != null) restoreScrollTop(el, pending.top)
         else el.scrollTop = Math.round(pending.ratio * Math.max(0, el.scrollHeight - el.clientHeight))
       } else {
