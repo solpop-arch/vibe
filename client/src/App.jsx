@@ -1151,14 +1151,18 @@ function App() {
   }, [switcherOpen, quickOpen, helpOpen, pendingAction, questions])
   useEffect(() => {
     const handle = (e) => handleKeyRef.current(e)
-    const tabCapture = (e) => {
-      if (matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')) {
+    // These keys also mean something inside an editor — the markdown outliner
+    // moves a line on ⌘↑/⌘↓, and ⌥⌘↓ is one of its combos. The app's meaning
+    // (switch tab, walk changed files) wins, and the editor never sees the key.
+    const ownedCapture = (e) => {
+      if (matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')
+        || matchShortcut(e, 'nextChange') || matchShortcut(e, 'prevChange')) {
         handleKeyRef.current(e); e.stopPropagation()
       }
     }
-    window.addEventListener('keydown', tabCapture, true)
+    window.addEventListener('keydown', ownedCapture, true)
     window.addEventListener('keydown', handle)
-    return () => { window.removeEventListener('keydown', tabCapture, true); window.removeEventListener('keydown', handle) }
+    return () => { window.removeEventListener('keydown', ownedCapture, true); window.removeEventListener('keydown', handle) }
   }, [])
 
   const isMd = selectedFile?.name.split('.').pop() === 'md'
