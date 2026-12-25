@@ -11,7 +11,6 @@ const PLAIN = { background:'none', border:'none', cursor:'pointer', fontFamily:F
 const groups = () => {
   const by = new Map()
   for (const [id, s] of Object.entries(SHORTCUTS)) {
-    if (s.pending) continue
     if (!by.has(s.group)) by.set(s.group, [])
     by.get(s.group).push({ id, ...s })
   }

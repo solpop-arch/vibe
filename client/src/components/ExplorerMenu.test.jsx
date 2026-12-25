@@ -41,6 +41,18 @@ it('closes on Escape and on a press outside', () => {
   second.unmount()
 })
 
+it('takes a shortcut it does not use (⌘W) away from the window and keeps the menu', () => {
+  const first = vi.fn()
+  const close = vi.fn()
+  render(<ExplorerMenu x={0} y={0} onClose={close} items={twoItems(first, vi.fn())} />)
+  const event = new KeyboardEvent('keydown', { key:'w', metaKey:true, bubbles:true, cancelable:true })
+  fireEvent(window, event)
+  expect(event.defaultPrevented).toBe(true)
+  expect(first).not.toHaveBeenCalled()
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.getByRole('menu')).toBeTruthy()
+})
+
 it('centers each row and floats on the shared shadow', () => {
   render(<ExplorerMenu x={0} y={0} onClose={() => {}} items={twoItems(vi.fn(), vi.fn())} />)
   expect(screen.getByRole('menu').style.boxShadow).toBe('0 8px 32px var(--shadow)')

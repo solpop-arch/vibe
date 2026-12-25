@@ -82,22 +82,24 @@ function DiffRowSplit({ index, style, rows }) {
   }
   const { left, right } = row
   const cell = (side) => {
-    if (!side) return { bg: 'var(--surface-2)', num: '', content: '' }
-    if (side.kind === 'add') return { bg: 'color-mix(in srgb, var(--success) 12%, transparent)', num: side.newNum ?? '', content: side.content }
-    if (side.kind === 'del') return { bg: 'color-mix(in srgb, var(--error) 12%, transparent)', num: side.oldNum ?? '', content: side.content }
-    return { bg: 'transparent', num: (side.oldNum ?? side.newNum) ?? '', content: side.content }
+    if (!side) return { bg: 'var(--surface-2)', num: '', content: '', mark: '', color: 'var(--text)' }
+    if (side.kind === 'add') return { bg: 'color-mix(in srgb, var(--success) 12%, transparent)', num: side.newNum ?? '', content: side.content, mark: '+', color: 'var(--success)' }
+    if (side.kind === 'del') return { bg: 'color-mix(in srgb, var(--error) 12%, transparent)', num: side.oldNum ?? '', content: side.content, mark: '−', color: 'var(--error)' }
+    return { bg: 'transparent', num: (side.oldNum ?? side.newNum) ?? '', content: side.content, mark: '', color: 'var(--text)' }
   }
   const L = cell(left), R = cell(right)
+  const half = (C, borderRight) => (
+    <div style={{ ...HALF, background: C.bg, borderRight }}>
+      <span style={DIFF_GUTTER}>{C.num}</span>
+      {/* Decoration only: it must stay out of the text and out of a copy. */}
+      {C.mark && <span aria-hidden="true" style={{ ...DIFF_MARK_STYLE, color: C.color, userSelect: 'none' }}>{C.mark}</span>}
+      <span style={WRAPPED_TEXT}>{C.content}</span>
+    </div>
+  )
   return (
     <div style={{ ...style, ...DIFF_ROW_STYLE, ...WRAPPED_ROW }}>
-      <div style={{ ...HALF, background: L.bg, borderRight: '1px solid var(--border)' }}>
-        <span style={DIFF_GUTTER}>{L.num}</span>
-        <span style={WRAPPED_TEXT}>{L.content}</span>
-      </div>
-      <div style={{ ...HALF, background: R.bg }}>
-        <span style={DIFF_GUTTER}>{R.num}</span>
-        <span style={WRAPPED_TEXT}>{R.content}</span>
-      </div>
+      {half(L, '1px solid var(--border)')}
+      {half(R)}
     </div>
   )
 }

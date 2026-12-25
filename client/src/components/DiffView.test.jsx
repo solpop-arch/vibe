@@ -20,6 +20,11 @@ const diff = { isBinary: false, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1,
   { kind: 'del', oldNum: 1, content: long }, { kind: 'add', newNum: 1, content: long + '끝' },
 ] }] }
 const row = (c, i) => c.firstChild.children[i]
+const mixed = { isBinary: false, hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: [
+  { kind: 'context', oldNum: 1, newNum: 1, content: 'same' },
+  { kind: 'del', oldNum: 2, content: 'old' },
+  { kind: 'add', newNum: 2, content: 'new' },
+] }] }
 
 describe('DiffView wrapping', () => {
   it('split view: two equal halves whose text wraps', () => {
@@ -34,6 +39,17 @@ describe('DiffView wrapping', () => {
     }
     expect(pair.textContent).toContain('끝')
     expect(listProps.mock.lastCall[0].rowHeight).toBe('measured')
+  })
+  it('split view marks added and removed lines, out of the text and out of a copy', () => {
+    const { container } = render(<DiffView diff={mixed} sideBySide />)
+    const [left, right] = row(container, 2).children
+    const marks = [left.children[1], right.children[1]]
+    expect(marks.map(m => m.textContent)).toEqual(['−', '+'])
+    for (const mark of marks) {
+      expect(mark.getAttribute('aria-hidden')).toBe('true')
+      expect(mark.style.userSelect).toBe('none')
+    }
+    for (const half of row(container, 1).children) expect(half.children).toHaveLength(2)
   })
   it('inline view wraps too, documents and code alike', () => {
     const { container } = render(<DiffView diff={diff} />)

@@ -4,7 +4,7 @@ import ExplorerRow from './ExplorerRow'
 import ExplorerNameInput from './ExplorerNameInput'
 import ExplorerMenu from './ExplorerMenu'
 import { SidebarHeader } from './ProjectSwitcher'
-import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
+import { flattenVisible, computeDirtyDirs, computeChangedDirs, ancestorDirs, parentPathOf } from '../explorerTree'
 import { resolveKey } from '../constants'
 import { matchShortcut } from '../shortcuts'
 
@@ -86,6 +86,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
 
   // Bubble up: map of directory abs paths → 'new'|'changed' (changed wins over new).
   const dirtyDirs = useMemo(() => computeDirtyDirs(gitFiles, rootPathRef.current), [gitFiles])
+  // Folders holding an externally changed file, built once per change set.
+  const changedDirs = useMemo(() => computeChangedDirs(changedFiles), [changedFiles])
 
   // Fetch root
   const fetchRoot = useCallback(async () => {
@@ -278,8 +280,18 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
   useEffect(() => {
     if (!isFocused || naming.active || menu) return
     const handle = (e) => {
-      // ⌘⌫ is the one key that deletes; in a text field it deletes text.
-      if (matchShortcut(e, 'trash') && e.metaKey && !e.ctrlKey) {
+      // Keys pressed in the viewer or the dashboard belong there, not here.
+      const target = e.target
+      if (target && target !== window && target !== document && target !== document.body
+        && target.closest && !target.closest('[data-file-explorer]')) return
+      // Enter on a control presses the control, not the selected row.
+      if (e.key === 'Enter' && target?.matches?.('button, a, [role="button"]') && !target.closest?.('[role="treeitem"]')) return
+      // ⌘⌫ deletes on a Mac, Ctrl+⌫ elsewhere; in a text field it deletes text.
+      // An empty platform is not a browser we know: keep the Mac key.
+      const platform = (typeof navigator !== 'undefined' && navigator.platform) || ''
+      const onMac = platform === '' || /^Mac/.test(platform)
+      const deleteKey = onMac ? (e.metaKey && !e.ctrlKey) : (e.ctrlKey && !e.metaKey)
+      if (matchShortcut(e, 'trash') && deleteKey) {
         if (e.repeat || e.target?.matches?.('input,textarea,[contenteditable]')) return
         e.preventDefault(); handleDelete(); return
       }
@@ -357,7 +369,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
   )
 
   return (
-    <div ref={innerRef} tabIndex={0} onFocus={onFocus} onBlur={onBlur} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--bg)' }}>
+    <div ref={innerRef} tabIndex={0} data-file-explorer onFocus={onFocus} onBlur={onBlur} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--bg)' }}>
       {header && (
         <SidebarHeader
           name={header.name}
@@ -380,7 +392,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
           const isActive   = item.path === activeFilePath
           const isSelected = idx === selectedIndex && isFocused
           const isHovered  = hoveredPath === item.path
-          const isChanged  = changedFiles?.has(item.path) || (item.isDirectory && !expandedDirs.has(item.path) && [...(changedFiles || [])].some(path => path.startsWith(item.path + '/')))
+          const isChanged  = changedFiles?.has(item.path) || (item.isDirectory && !expandedDirs.has(item.path) && changedDirs.has(item.path))
           const isExpanded = item.isDirectory && expandedDirs.has(item.path)
           const highlight  = isSelected || isHovered
 

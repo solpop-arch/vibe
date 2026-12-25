@@ -982,6 +982,9 @@ function App() {
     if (k === 'e') { e.preventDefault(); enterEditMode(); return true }
     if (k === 'd' && !tab.error && selectedFileRef.current && gitInfo.filesByAbs.has(selectedFileRef.current.path)) { e.preventDefault(); setDiffMode(true); return true }
     if (e.key === ' ') {
+      // Space presses a focused control (a button, a link, a checkbox) rather
+      // than scrolling the document.
+      if (t && t.closest?.('button, a, [role="button"], input')) return false
       e.preventDefault()
       // Find first actually scrollable element inside the viewer
       const findScrollable = (root) => {
@@ -1250,6 +1253,13 @@ function App() {
       // Tab-aware close: shut the active tab if one is open, otherwise quit the app.
       e.preventDefault()
       if (activeIdRef.current) handleCloseTab(activeIdRef.current)
+      else if (tabsRef.current.length) {
+        // The dashboard is showing over open tabs (⌘⇧D): go back to the tab we
+        // came from, or the last one, instead of quitting.
+        const back = findTab(dashboardReturnRef.current) ?? tabsRef.current[tabsRef.current.length - 1]
+        activate(back.id)
+        handleFocusChange('viewer')
+      }
       else getCurrentWindow().close()
     }
     else if (mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -1353,6 +1363,8 @@ function App() {
     return n
   }, [shownText])
   const statusBranch = !sidebarVisible && gitInfo.isRepo ? (gitInfo.branch || '(detached)') : null
+  // Only the tab paths matter to QuickOpen; keep the set while tabs stay put.
+  const openPaths = useMemo(() => new Set(tabs.map(t => t.file.path)), [tabs])
 
   const noticeHasError = notices.some(n => n.kind === 'error')
   const noticeBox = notices.length > 0 && (
@@ -1374,7 +1386,7 @@ function App() {
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
-      {quickOpen && <QuickOpen files={fileIndex?.files || []} loading={!fileIndex} partial={fileIndex?.partial} rootPath={rootPath} gitFiles={gitInfo.filesByAbs} openPaths={new Set(tabs.map(t => t.file.path))} currentPath={selectedFile?.path} onOpen={handleFileSelect} onClose={() => setQuickOpen(false)} />}
+      {quickOpen && <QuickOpen files={fileIndex?.files || []} loading={!fileIndex} partial={fileIndex?.partial} rootPath={rootPath} gitFiles={gitInfo.filesByAbs} openPaths={openPaths} currentPath={selectedFile?.path} onOpen={handleFileSelect} onClose={() => setQuickOpen(false)} />}
       {switcherOpen && (
         <ProjectSwitcher
           projects={projects}
