@@ -326,7 +326,7 @@ const FileViewer = ({
           ) : showDiff ? (
             diffError ? <div style={{ padding:'24px', color:'var(--error)', fontFamily:FONT_MONO, fontSize:'12px', whiteSpace:'pre-wrap' }}>Diff failed: {diffError}</div>
             : !diffData ? <div style={{ padding:'24px', color:'var(--muted)', fontSize:'12px' }}>Loading diff…</div>
-            : <DiffView diff={diffData} sideBySide={diffSideBySide} wrapInline={isMd} />
+            : <DiffView diff={diffData} sideBySide={diffSideBySide} />
           ) : showEditPane ? (
             <EditPane
               textareaRef={textareaRef} editContent={editContent} isMd={isMd} editZoom={editZoom}

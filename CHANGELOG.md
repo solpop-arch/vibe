@@ -9,8 +9,12 @@
 - Editing, viewing a diff, switching tabs or an outside change no longer loses your place
 - Table-of-contents and footnote links work; numbered and quoted checkboxes can be ticked
 - Hard-to-see hints on the start screen and line numbers are readable
+- Projects are no longer limited to 10 — adding an eleventh dropped the first
 
 ### Changed
+- The first screen lists projects with search and keyboard selection; removing one can be undone
+- Changed files can be walked with the arrow keys, and "+N more" opens the rest
+- Tabs with the same file name show their folder; the inline diff wraps long lines
 - Larger body text (15px) in documents; wide tables scroll on their own; smaller git status dots
 - New default colors: Indigo, with a matching logo dot and app icon. The earlier rust accent stays selectable as "Rust"
 - The footer's Theme button picks light/dark and color in one menu (⌘⇧L still switches light/dark)

@@ -35,12 +35,10 @@ describe('DiffView wrapping', () => {
     expect(pair.textContent).toContain('끝')
     expect(listProps.mock.lastCall[0].rowHeight).toBe('measured')
   })
-  it('inline view wraps documents and leaves code on one line', () => {
-    const doc = render(<DiffView diff={diff} wrapInline />)
-    expect(row(doc.container, 1).style.whiteSpace).toBe('pre-wrap')
+  it('inline view wraps too, documents and code alike', () => {
+    const { container } = render(<DiffView diff={diff} />)
+    expect(row(container, 1).style.whiteSpace).toBe('pre-wrap')
+    expect(row(container, 1).style.width).toBe('100%')
     expect(listProps.mock.lastCall[0].rowHeight).toBe('measured')
-    const code = render(<DiffView diff={diff} />)
-    expect(row(code.container, 1).style.whiteSpace).toBe('pre')
-    expect(listProps.mock.lastCall[0].rowHeight).toBe(22)
   })
 })

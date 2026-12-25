@@ -114,33 +114,7 @@ export const getIndent = (depth) => INDENT[depth] ?? (12 + depth * 16)
 export const EXT_TO_DISPLAY = { js:'js', jsx:'jsx', ts:'ts', tsx:'tsx', rs:'rs', py:'py', md:'md', css:'css', html:'html', json:'json', toml:'toml', sh:'sh' }
 
 // ── Project list helpers ─────────────────────────────────────────────────────
-const PROJECTS_KEY = 'vibe-projects'
-export const loadProjects = () => { try { return JSON.parse(localStorage.getItem(PROJECTS_KEY)) || [] } catch { return [] } }
-export const saveProjects = (list) => localStorage.setItem(PROJECTS_KEY, JSON.stringify(list))
-export const addProject = (path) => {
-  const list = loadProjects()
-  if (list.some(p => p.path === path)) return list
-  const name = basenameOf(path)
-  list.push({ path, name })
-  if (list.length > 10) list.shift()
-  saveProjects(list)
-  return list
-}
-export const removeProject = (path) => {
-  const list = loadProjects().filter(p => p.path !== path)
-  saveProjects(list)
-  return list
-}
-export const reorderProjects = (fromIdx, slot) => {
-  const list = loadProjects()
-  if (fromIdx < 0 || fromIdx >= list.length || slot < 0 || slot > list.length) return list
-  if (slot === fromIdx || slot === fromIdx + 1) return list
-  const [item] = list.splice(fromIdx, 1)
-  const insertAt = slot > fromIdx ? slot - 1 : slot
-  list.splice(insertAt, 0, item)
-  saveProjects(list)
-  return list
-}
+export { loadProjects, saveProjects, addProject, reorderProjects } from './projectStore'
 
 export function formatAge(ms) {
   const s = Math.floor((Date.now() - ms) / 1000)

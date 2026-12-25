@@ -48,7 +48,7 @@ const WRAPPED_ROW = {
 const HALF = { flex: '1 1 0', minWidth: 0, display: 'flex' }
 const WRAPPED_TEXT = { flex: '1 1 0', minWidth: 0, paddingRight: '8px' }
 
-function DiffRowInline({ index, style, rows, wrap }) {
+function DiffRowInline({ index, style, rows }) {
   const row = rows[index]
   if (row.kind === 'header') {
     return (
@@ -62,11 +62,11 @@ function DiffRowInline({ index, style, rows, wrap }) {
   if (l.kind === 'add') { bg = 'color-mix(in srgb, var(--success) 12%, transparent)'; mark = '+'; color = 'var(--success)' }
   else if (l.kind === 'del') { bg = 'color-mix(in srgb, var(--error) 12%, transparent)'; mark = '−'; color = 'var(--error)' }
   return (
-    <div style={{ ...style, ...DIFF_ROW_STYLE, ...(wrap && WRAPPED_ROW), background: bg }}>
+    <div style={{ ...style, ...DIFF_ROW_STYLE, ...WRAPPED_ROW, background: bg }}>
       <span style={DIFF_GUTTER}>{l.oldNum ?? ''}</span>
       <span style={DIFF_GUTTER}>{l.newNum ?? ''}</span>
       <span style={{ ...DIFF_MARK_STYLE, color }}>{mark}</span>
-      <span style={{ ...(wrap ? WRAPPED_TEXT : { flex: '0 0 auto' }), color: 'var(--text)' }}>{l.content}</span>
+      <span style={{ ...WRAPPED_TEXT, color: 'var(--text)' }}>{l.content}</span>
     </div>
   )
 }
@@ -104,11 +104,10 @@ function DiffRowSplit({ index, style, rows }) {
 
 let diffCount = 0
 
-// Split view always wraps so both halves stay in sight; `wrapInline` (documents)
-// wraps the inline view too. Code keeps one line per row there.
-export default function DiffView({ diff, sideBySide, wrapInline }) {
+// Both views wrap, so nothing hides past the right edge. Only the rows in view
+// are drawn; their heights are measured as they appear.
+export default function DiffView({ diff, sideBySide }) {
   const rows = useMemo(() => sideBySide ? pairHunks(diff.hunks) : flattenHunks(diff.hunks), [diff, sideBySide])
-  const wrap = sideBySide || !!wrapInline
   // Measured heights belong to one set of rows.
   const generation = useMemo(() => ++diffCount, [rows])
   const measured = useDynamicRowHeight({ defaultRowHeight: LINE_HEIGHT_PX, key: generation })
@@ -122,11 +121,11 @@ export default function DiffView({ diff, sideBySide, wrapInline }) {
   return (
     <VirtualList
       rowCount={rows.length}
-      rowHeight={wrap ? measured : LINE_HEIGHT_PX}
-      rowProps={{ rows, wrap }}
+      rowHeight={measured}
+      rowProps={{ rows }}
       rowComponent={RowComp}
       overscanCount={10}
-      style={{ flex: 1, overflowX: wrap ? 'hidden' : 'auto' }}
+      style={{ flex: 1, overflowX: 'hidden' }}
     />
   )
 }
