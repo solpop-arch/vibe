@@ -66,11 +66,11 @@ beforeEach(() => {
 })
 
 describe('FileViewer header', () => {
-  it('shows file name, language badge and line count', () => {
+  it('shows file name and language badge without a line count', () => {
     setup()
     expect(screen.getByText('a.js')).toBeTruthy()
     expect(screen.getByText('js')).toBeTruthy()
-    expect(screen.getByText('4 lines')).toBeTruthy()
+    expect(screen.queryByText(/lines$/)).toBeNull()
   })
   it('marks dirty files with an asterisk', () => {
     setup({ isDirty: true })
@@ -102,9 +102,9 @@ describe('FileViewer header', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('one\ntwo\nthree\ntwo again')
     await waitFor(() => expect(screen.getByText('Copied')).toBeTruthy())
   })
-  it('externally-changed badge reloads on click', () => {
+  it('the changed-on-disk line loads the file again', () => {
     const { props } = setup({ externallyChanged: true })
-    fireEvent.click(screen.getByText('changed externally'))
+    fireEvent.click(screen.getByText('Load from disk'))
     expect(props.onReload).toHaveBeenCalled()
   })
   it('shows a loading placeholder while content is empty and loading', () => {
@@ -136,8 +136,7 @@ describe('FileViewer edit pane', () => {
   it('shows textarea with edit content and matching line numbers', () => {
     const { container } = edit()
     expect(screen.getByRole('textbox').value).toBe('ab\ncd')
-    expect(container.querySelector('pre').textContent).toBe('1\n2')
-    expect(screen.getByText('2 lines')).toBeTruthy()
+    expect([...container.querySelectorAll('.edit-line')].map(l => l.textContent)).toEqual(['ab', 'cd'])
   })
   it('typing forwards to onEditContentChange', () => {
     const { props } = edit()
@@ -204,11 +203,11 @@ describe('FileViewer markdown', () => {
     fireEvent.click(screen.getByText('Edit'))
     expect(screen.getByRole('textbox')).toBeTruthy()
   })
-  it('Cmd+P toggles between edit and preview', () => {
+  it('Cmd+Shift+V toggles between edit and preview', () => {
     md({ isEditing: true, editContent: 'draft' })
-    key('p', { metaKey: true })
+    key('v', { metaKey: true, shiftKey: true })
     expect(screen.queryByRole('textbox')).toBeNull()
-    key('p', { metaKey: true })
+    key('v', { metaKey: true, shiftKey: true })
     expect(screen.getByRole('textbox')).toBeTruthy()
   })
   it('Tab on a list item is owned by the outliner (indents instead of inserting spaces)', () => {
@@ -382,6 +381,6 @@ describe('FileViewer scroll reporting', () => {
     Object.defineProperty(el, 'clientHeight', { value: 100, configurable: true })
     el.scrollTop = 100
     fireEvent.scroll(el)
-    expect(props.onScrollChange).toHaveBeenLastCalledWith({ type: 'md', ratio: 0.5 })
+    expect(props.onScrollChange).toHaveBeenLastCalledWith({ type: 'md', ratio: 0.5, top: 100 })
   })
 })

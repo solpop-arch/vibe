@@ -23,6 +23,7 @@ tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread"] }
 git2 = { version = "0.19", default-features = false }
 base64 = "0.22"
 pulldown-cmark = { version = "0.10", default-features = false }
+trash = "5.4"
 
 [profile.release]
 opt-level = "z"

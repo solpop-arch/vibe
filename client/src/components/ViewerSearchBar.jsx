@@ -7,7 +7,11 @@ const ViewerSearchBar = ({ inputRef, query, onQueryChange, currentMatchIdx, tota
         value={query}
         onChange={e => onQueryChange(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') { e.preventDefault(); e.shiftKey ? onPrev() : onNext() }
+          if (e.key === 'Enter') {
+            // The Enter that ends a Hangul composition belongs to the input.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            e.preventDefault(); e.shiftKey ? onPrev() : onNext()
+          }
           else if (e.key === 'Escape') {
             e.preventDefault()
             e.stopPropagation()
@@ -22,9 +26,9 @@ const ViewerSearchBar = ({ inputRef, query, onQueryChange, currentMatchIdx, tota
       <span style={{ fontSize:'11px', color:'var(--muted)', fontFamily:FONT_MONO, minWidth:'48px' }}>
         {query ? `${totalMatches > 0 ? currentMatchIdx + 1 : 0}/${totalMatches}` : ''}
       </span>
-      <button onClick={onPrev} disabled={totalMatches === 0} style={{ background:'none', border:'none', color: totalMatches > 0 ? 'var(--text)' : 'var(--muted)', cursor:'pointer', fontSize:'12px', padding:'4px 6px', lineHeight:1 }}>&#x25B2;</button>
-      <button onClick={onNext} disabled={totalMatches === 0} style={{ background:'none', border:'none', color: totalMatches > 0 ? 'var(--text)' : 'var(--muted)', cursor:'pointer', fontSize:'12px', padding:'4px 6px', lineHeight:1 }}>&#x25BC;</button>
-      <button onClick={onClose} style={{ background:'none', border:'none', color:'var(--muted)', cursor:'pointer', fontSize:'14px', padding:'4px 6px', lineHeight:1 }}>&times;</button>
+      <button onClick={onPrev} disabled={totalMatches === 0} aria-label="Previous match" title="Previous match" style={{ background:'none', border:'none', color: totalMatches > 0 ? 'var(--text)' : 'var(--muted)', cursor:'pointer', fontSize:'12px', padding:'2px 6px', minWidth:'24px', minHeight:'24px', lineHeight:1 }}>&#x25B2;</button>
+      <button onClick={onNext} disabled={totalMatches === 0} aria-label="Next match" title="Next match" style={{ background:'none', border:'none', color: totalMatches > 0 ? 'var(--text)' : 'var(--muted)', cursor:'pointer', fontSize:'12px', padding:'2px 6px', minWidth:'24px', minHeight:'24px', lineHeight:1 }}>&#x25BC;</button>
+      <button onClick={onClose} aria-label="Close search" title="Close search" style={{ background:'none', border:'none', color:'var(--muted)', cursor:'pointer', fontSize:'14px', padding:'2px 6px', minWidth:'24px', minHeight:'24px', lineHeight:1 }}>&times;</button>
     </div>
 )
 

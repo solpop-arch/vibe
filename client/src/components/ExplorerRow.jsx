@@ -1,13 +1,19 @@
 import { getIcon, getIndent, gitBadgeFor, gitStateLabel, FONT_MONO, FONT_SERIF, FONT_UI } from '../constants'
 
-const ExplorerRow = ({ item, isActive, highlight, isExpanded, isChanged, dirtyDirs, gitFiles, onSelect, onHoverChange }) => {
+const ExplorerRow = ({ item, rowRef, isSelected, isActive, highlight, isExpanded, isChanged, dirtyDirs, gitFiles, onSelect, onHoverChange, onContextMenu }) => {
   const padL = getIndent(item.depth)
   const icon = getIcon(item.name)
   return (
       <div
+        ref={rowRef}
+        role="treeitem"
+        aria-level={item.depth + 1}
+        aria-expanded={item.isDirectory ? !!isExpanded : undefined}
+        aria-selected={isSelected}
         draggable={!item.isDirectory}
         onDragStart={e => { e.dataTransfer.setData('text/plain', item.path); e.dataTransfer.effectAllowed = 'copy' }}
         onClick={onSelect}
+        onContextMenu={onContextMenu}
         onMouseEnter={() => onHoverChange(item.path)}
         onMouseLeave={() => onHoverChange(null)}
         style={{
@@ -58,16 +64,14 @@ const ExplorerRow = ({ item, isActive, highlight, isExpanded, isChanged, dirtyDi
           }
           if (!badge) return null
           return (
-            <span title={title} style={{ fontFamily:FONT_MONO, fontSize:'12px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>
+            <span title={title} style={{ fontFamily:FONT_MONO, fontSize:'11px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>
               {badge.glyph}
             </span>
           )
         })()}
 
         {isChanged && (
-          <span style={{ display:'inline-flex', alignItems:'center', gap:'4px', background:'var(--accent-sub)', color:'var(--accent)', fontSize:'10px', padding:'1px 6px', borderRadius:'4px', flexShrink:0, animation:'badge-pulse 2s ease-in-out infinite', border:'1px solid color-mix(in srgb, var(--accent) 25%, transparent)' }}>
-            <span style={{ width:'4px', height:'4px', borderRadius:'50%', background:'var(--accent)' }} />
-          </span>
+          <span role="img" aria-label="Changed" style={{ width:'6px', height:'6px', borderRadius:'50%', background:'var(--accent)', flexShrink:0 }} />
         )}
       </div>
   )

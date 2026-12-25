@@ -49,6 +49,9 @@ vibe/
 │   ├── src/
 │   │   ├── main.jsx                 # React DOM entry
 │   │   ├── App.jsx                  # state management, layout, global keys
+│   │   ├── openRequest.js           # open-request decisions (confirm, tabs)
+│   │   ├── tabState.js              # tab rules: dirty, disk changes, read errors
+│   │   ├── diskQueue.js             # one read/write at a time per path
 │   │   ├── api.js                   # all invoke() calls (Rust ↔ JS bridge)
 │   │   ├── constants.js             # shared constants, helpers, styles
 │   │   └── components/
@@ -70,11 +73,14 @@ vibe/
 │   │   ├── state.rs                 # AppState (root + watcher behind Mutex)
 │   │   ├── error.rs                 # AppError enum (thiserror + Serialize)
 │   │   ├── constants.rs             # IGNORED directory list
+│   │   ├── open_request.rs          # open-request queue, project choice
+│   │   ├── menu.rs                  # macOS menu: Quit goes through window close
 │   │   ├── commands/
 │   │   │   ├── mod.rs               # command module exports
 │   │   │   ├── file_ops.rs          # file CRUD, list_all_files, read_image
 │   │   │   ├── git.rs               # git_status, git_diff (libgit2)
 │   │   │   ├── watcher_cmd.rs       # set_root, get_root
+│   │   │   ├── open_cmd.rs          # OS open events, take_open_request
 │   │   │   └── dialog.rs            # pick_folder (native async)
 │   │   └── watcher/
 │   │       ├── mod.rs               # spawn_watcher, event filtering
@@ -118,12 +124,14 @@ pub struct AppState {
 pub enum AppError {
     AccessDenied,    // 경로가 프로젝트 루트 밖
     NoRootSet,       // 폴더 미선택
-    FileTooLarge,    // >1MB (텍스트), >10MB (이미지)
-    BinaryFile,      // 첫 100바이트에 null byte
+    FileTooLarge,    // >2MB (텍스트, diff), >10MB (이미지)
+    BinaryFile,      // 첫 8192바이트에 null byte
     Io(io::Error),
     RootNotAllowed,  // 루트 디렉토리에 write/delete 시도
     Watcher(notify::Error),
     Git(git2::Error),
+    AlreadyExists,   // 새로 만들기·이름 바꾸기 대상이 이미 있음
+    Trash(String),   // 휴지통 이동 실패
     LockPoisoned,    // Mutex poisoned
 }
 ```
@@ -134,26 +142,29 @@ pub enum AppError {
 |---------|--------|------|
 | `list_files` | file_ops | 단일 디렉토리 목록. Explorer 트리용. `include_mtime` 옵션. |
 | `list_all_files` | file_ops | 전체 재귀 스캔 (depth ≤ 20). Dashboard 통계용. `AllFilesListing` 반환. |
-| `read_file` | file_ops | 텍스트 파일 읽기 (≤1MB, binary 감지). |
+| `read_file` | file_ops | 텍스트 파일 읽기 (≤2MB, binary 감지). |
 | `write_file` | file_ops | 파일 쓰기 (루트 직접 쓰기 불가). |
-| `create_item` | file_ops | 파일/디렉토리 생성. |
-| `delete_item` | file_ops | 파일/디렉토리 삭제. |
-| `rename_item` | file_ops | 이름 변경. |
+| `create_item` | file_ops | 파일/디렉토리 생성. 이미 있으면 실패. |
+| `delete_item` | file_ops | 파일/디렉토리를 휴지통으로 이동 (링크는 링크 자체). |
+| `rename_item` | file_ops | 이름 변경. 대상이 있으면 실패 (대소문자·NFC/NFD만 바꾸는 것은 허용). |
 | `read_image` | file_ops | 이미지 → `data:<mime>;base64,...` (≤10MB). Markdown 이미지용. |
 | `set_root` | watcher_cmd | 프로젝트 루트 설정 + watcher 시작. |
 | `get_root` | watcher_cmd | 현재 루트 경로 반환. |
+| `take_open_request` | open_cmd | 담아 둔 파일·폴더 열기 요청을 꺼내 `{ project, files, failed }` 로 반환. |
 | `pick_folder` | dialog | 네이티브 폴더 선택 다이얼로그 (async). |
 | `git_status` | git | 브랜치명 + dirty 파일 목록 (상대경로 → 상태). |
 | `git_diff` | git | 특정 파일의 hunk-level diff (context 3줄). |
 
 **경로 보안:** 모든 파일 접근은 `validate_path(root, raw, allow_root)` 를 거침. `canonicalize()` 후 루트 prefix 검증.
 
-**필터링:** `constants.rs`의 `IGNORED` 리스트 + `.tmp.` 패턴 (Claude Code atomic write) + dotfile 스킵.
+**필터링:** `constants.rs`의 `IGNORED` 리스트 + `.tmp.` 패턴 (Claude Code atomic write) + dotfile 스킵. `.tmp.` 는 watcher도 거른다.
+
+**큰 폴더:** 홈 폴더나 그 상위(`/` 포함)가 루트면 `is_broad_root` — 최상위만 목록·감시하고, 링크 인덱스와 git status는 생략한다.
 
 ### 3.4 File Watcher
 
 ```
-notify crate (RecursiveMode::Recursive)
+notify crate (RecursiveMode::Recursive, 큰 폴더는 NonRecursive)
   │
   ▼
 mpsc channel → debounce thread (150ms window, blocks when idle)
@@ -188,6 +199,7 @@ app.emit("file-changed", FileChangedPayload { paths, kind })
 | `tokio` | 1 (sync) | oneshot channel (dialog) |
 | `git2` | 0.19 | libgit2 바인딩 |
 | `base64` | 0.22 | 이미지 인코딩 |
+| `trash` | 5.4 | 휴지통으로 이동 (MIT, macOS는 NSFileManager) |
 
 **Release 프로필:** `opt-level = "z"`, LTO, single codegen unit, strip — 최소 바이너리.
 
@@ -243,8 +255,8 @@ rootReady=true   →  Left: FileExplorer (항상)
 - `loadDashboard()` — `list_all_files` → 언어 통계, 문서 그룹, 최근 변경 계산
 - `loadGitStatus()` — `git_status` → `Map<absPath, state>` 변환 + 변경 감지 최적화
 - `onFileChanged` 리스너 — explorer refresh, git refetch, dashboard debounce, recent changes 갱신
-- `requireClean` 패턴 — 편집 중 파일 전환/닫기 시 "저장하시겠습니까?" 모달
-- 글로벌 keydown: `Ctrl+B` sidebar, `Ctrl+Shift+L` theme, `Cmd+1-9` project switch, `Ctrl+R` refresh, `Esc` close/exit, viewer keys (E/D/L/Space)
+- `guard` — 저장 안 한 탭이 걸린 일(닫기·전환·삭제·이름 바꾸기·종료)을 하기 전에 파일 이름을 적은 저장 확인 창을 띄운다
+- 글로벌 keydown: 단축키 목록은 `shortcuts.js` 하나이고 `?` 창과 상태바가 이것을 읽는다. 키 처리도 `matchShortcut`으로 같은 목록을 쓸 수 있다
 
 #### `FileExplorer.jsx` — Tree Navigation
 
@@ -320,6 +332,8 @@ pickFolder()                       →  invoke('pick_folder')
 gitStatus()                        →  invoke('git_status')
 gitDiff(path)                      →  invoke('git_diff', ...)
 onFileChanged(callback)            →  listen('file-changed', ...)
+takeOpenRequest(registered)        →  invoke('take_open_request', ...)
+onOpenRequested(callback)          →  listen('open-requested', ...)
 ```
 
 ### 4.5 `constants.js` — Shared Constants
@@ -368,6 +382,36 @@ User clicks "폴더 열기"
     → loadDashboard() + loadGitStatus()
 ```
 
+### 5.1.1 파일·폴더 바로 열기
+
+```
+CLI `vibe <file>` (첫 실행)  ─┐
+macOS `open -a vibe <path>`  ─┴→ OpenQueue (Rust)  ──emit "open-requested"──▶ JS
+  (RunEvent::Opened)              화면이 준비되기 전 요청도 여기 남는다
+
+JS: 시작 시 getRoot 뒤, 그리고 알림마다  take_open_request(등록 프로젝트)
+  → plan_open: 마지막 대상이 폴더면 그 폴더가 프로젝트.
+    파일이면 모두를 담는 곳을 차례로 — 지금 프로젝트 → 가장 깊은 등록 프로젝트
+    → 주어진 파일이 든 폴더. 없으면 마지막 파일 기준, 밖의 파일은 failed.
+  → 프로젝트를 바꿔야 하고 저장 안 한 탭이 있으면 확인 창 (Save / Discard / Cancel)
+  → switchProject → 탭 추가 → 마지막 파일 표시
+```
+
+- 경로 비교는 문자열이 아니라 파일 시스템 항목(dev, inode)으로 한다 — 심볼릭 링크, NFC/NFD, 대소문자. Windows는 canonicalize 비교.
+- 파일 읽기는 기존 커맨드 그대로다. `validate_path` 경계는 같고, 프로젝트 밖 파일은 루트를 바꾼 뒤 읽는다.
+- `vibe <folder>` 는 setup에서 바로 `set_root`.
+
+### 5.1.2 저장과 탭 상태
+
+- 탭의 `content` 는 마지막으로 읽거나 저장한 디스크 내용, `editContent` 는 편집기 글, `error` 는 읽기 실패 문구(내용이 아니며 편집·저장 불가).
+- 같은 경로의 읽기·쓰기는 차례로 한다. 저장 직전에 디스크를 다시 읽어 `content` 와 다르면 확인을 받는다.
+- 감시 알림은 "다시 보라"는 뜻이다. 읽거나 저장한 적 있는 파일은 디스크 내용이 다를 때만 바깥 변경으로 표시한다.
+- 저장 안 한 탭을 버리는 일(프로젝트 전환, 창 닫기, Cmd+Q, 탭 닫기, 삭제·이름 바꾸기)은 모두 확인 창을 거친다. macOS의 Dock "종료"·로그아웃·재시동은 `terminate:`로 와서 창을 거치지 않으므로, 저장 안 한 글이 있으면(`set_unsaved`) `quit_guard.rs`가 종료를 취소하고 창 닫기로 바꾼다.
+- 덮어쓰기·삭제 같은 확인은 앱 안 창으로 묻고 Cancel이 기본이다.
+- 창이 앞으로 오면 열린 탭들을 디스크와 다시 비교한다(감시 알림이 없는 곳의 안전망). 편집 중인 글은 덮지 않는다.
+- 편집 중인 파일이 없어지면 알리고, 저장할 때 물어본 뒤 다시 만든다. 폴더까지 없어졌으면 알리기만 한다.
+- 파일 목록은 항목이 50,000개를 넘거나 홈 이상의 폴더면 최상위만 읽는다. 오래 걸릴 수 있는 명령(목록 순회, git, 링크 인덱스 조회)은 메인 스레드 밖에서 돈다.
+
 ### 5.2 파일 변경 감지
 
 ```
@@ -378,12 +422,10 @@ External tool modifies file
   → emit "file-changed" { paths, kind }
   → JS listener:
     ├── .git/ paths → scheduleGitRefetch (200ms debounce)
-    ├── non-git paths:
-    │   ├── refreshKey++ → Explorer re-fetches visible dirs
-    │   ├── changedFiles.add → Explorer pulse badges
-    │   ├── recentChanges prepend + readFile for line counts
-    │   └── dashboardRefetchTimer (2s) → loadDashboard()
-    └── if path === selectedFile → setExternallyChanged(true)
+    └── non-git paths:
+        ├── refreshKey++ → Explorer re-fetches visible dirs
+        ├── dashboardRefetchTimer (2s) → loadDashboard()
+        └── 바깥 변경이면 changedFiles·recentChanges 표시, 해당 탭 전부에 fromDisk 적용
 ```
 
 ### 5.3 Git Status 흐름
@@ -442,8 +484,8 @@ FileViewer (own keydown, edit + md):
 | Layer | Mechanism |
 |-------|-----------|
 | Path traversal | `validate_path()` — canonicalize + root prefix check |
-| File size | 1MB text, 10MB image, 1MB diff |
-| Binary detection | Null byte in first 100 bytes → reject |
+| File size | 2MB text, 10MB image, 2MB diff |
+| Binary detection | Null byte in first 8192 bytes → reject |
 | CSP | `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:` |
 | Root protection | `RootNotAllowed` error — 루트 디렉토리 직접 write/delete 불가 |
 | Network | 없음. 완전 오프라인. |
@@ -469,9 +511,9 @@ cd client && npm run build           # dist/ 출력
 **CI/CD:** GitHub Actions `release.yml` — tag push (`v*`) → `tauri-action`으로 macOS/Windows/Linux 빌드 → GitHub Release 자동 생성.
 
 **App Config** (`tauri.conf.json`):
-- identifier: `com.vibe.app`
+- identifier: `com.vibe.desktop`
 - window: 1280×800, min 800×500
-- CLI: `vibe /path/to/project` (optional positional arg)
+- CLI: `vibe [path]` — 폴더는 프로젝트로, 파일은 탭으로 연다. 첫 실행 인자만 처리하며, macOS에서 켜진 앱에는 `open -a` 로 보낸다. 파일 연결(`fileAssociations`)은 등록하지 않는다
 - icons: 32/128/256px PNG + ICNS + ICO
 
 ---
@@ -480,9 +522,9 @@ cd client && npm run build           # dist/ 출력
 
 > 전체 스펙: `docs/design/design.md`
 
-- **방향:** Brutally Minimal + warm organic. 읽는 도구, IDE 아님.
+- **방향:** Brutally Minimal — 중성 종이 위 차가운 먹 글자, rust 신호 하나. 읽는 도구, IDE 아님.
 - **폰트:** Instrument Serif italic (디렉토리) / Geist (UI) / JetBrains Mono (코드)
-- **색상:** Warm neutrals + rust accent (`#C85A2A` light / `#E8703A` dark). Dark mode는 cold slate가 아닌 warm walnut.
+- **색상:** Ink & Indigo(기본)와 Rust 두 색 벌, 각각 라이트·다크. `--accent`는 상태, `--link`는 링크(Indigo는 accent와 같고 Rust는 파랑), 노랑은 검색. 상세는 [`design/design.md`](../design/design.md) "Color".
 - **레이아웃:** Explorer 240px + Viewer flex. Footer 22px (유일한 persistent chrome). Markdown max-width 72ch.
 - **모션:** Minimal. 150ms hover transitions, 2s badge pulse. Tree navigation과 pane switching은 즉시.
 

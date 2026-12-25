@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  // The CSP has no `data:` for fonts, so small font files must not be inlined.
+  build: { assetsInlineLimit: 0 },
   envPrefix: ['VITE_', 'TAURI_'],
   server: {
     port: 5188,

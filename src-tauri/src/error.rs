@@ -6,6 +6,11 @@ pub enum AppError {
     AccessDenied,
     #[error("Root not set — open a folder first")]
     NoRootSet,
+    // The frontend tells these two apart by their text.
+    #[error("File not found")]
+    NotFound,
+    #[error("Folder not found")]
+    FolderNotFound,
     #[error("File too large (>2MB)")]
     FileTooLarge,
     #[error("Binary file")]
@@ -18,6 +23,10 @@ pub enum AppError {
     Watcher(#[from] notify::Error),
     #[error("Git error: {0}")]
     Git(#[from] git2::Error),
+    #[error("A file or folder with that name already exists")]
+    AlreadyExists,
+    #[error("Couldn't move to Trash: {0}")]
+    Trash(String),
     #[error("Internal lock error")]
     LockPoisoned,
 }

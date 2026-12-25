@@ -25,9 +25,9 @@ export default function LinkHealth({ brokenLinks, orphanDocs, onFileOpen, rootPa
                 <div key={`${b.source}:${b.line}:${i}`} className="dash-row" onClick={() => open(onFileOpen, b.source)}
                   style={{ padding:'6px 8px', cursor:'pointer', borderLeft:'2px solid var(--error)' }}>
                   <div style={{ display:'flex', alignItems:'center', gap:'6px' }}>
-                    <span style={{ fontFamily:FONT_MONO, fontSize:'11.5px', color:'var(--accent)' }}>{relPathFrom(b.source, rootPath)}</span>
+                    <span style={{ fontFamily:FONT_MONO, fontSize:'11.5px', color:'var(--link)' }}>{relPathFrom(b.source, rootPath)}</span>
                     <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)' }}>:{b.line}</span>
-                    <span style={{ fontSize:'10px', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{b.kind}</span>
+                    <span style={{ fontSize:'11px', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{b.kind}</span>
                   </div>
                   <div style={{ fontFamily:FONT_MONO, fontSize:'11.5px', color:'var(--error)', marginTop:'2px', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>→ {b.rawHref}</div>
                 </div>
