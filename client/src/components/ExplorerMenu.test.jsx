@@ -41,6 +41,17 @@ it('closes on Escape and on a press outside', () => {
   second.unmount()
 })
 
+it('centers each row and floats on the shared shadow', () => {
+  render(<ExplorerMenu x={0} y={0} onClose={() => {}} items={twoItems(vi.fn(), vi.fn())} />)
+  expect(screen.getByRole('menu').style.boxShadow).toBe('0 8px 32px var(--shadow)')
+  for (const row of screen.getAllByRole('menuitem')) {
+    expect(row.style.alignItems).toBe('center')
+    expect(row.style.borderRadius).toBe('4px')
+    expect(row.style.paddingLeft).toBe('8px')
+    expect(row.style.paddingRight).toBe('8px')
+  }
+})
+
 it('stays inside the window when opened at the bottom-right corner', async () => {
   const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
     .mockReturnValue({ width:190, height:200, top:0, left:0, right:190, bottom:200, x:0, y:0, toJSON() {} })

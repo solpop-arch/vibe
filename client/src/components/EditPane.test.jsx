@@ -93,6 +93,20 @@ function installExecCommand({ refuse = false } = {}) {
   }
 }
 
+describe('EditPane wrap shortcut', () => {
+  it('toggles wrap for ⌥Z on a Mac layout and a Korean layout, but not plain z', () => {
+    const onToggleWrap = vi.fn()
+    const { container } = render(pane('x', { onToggleWrap }))
+    const ta = container.querySelector('textarea')
+    ta.focus()
+    fireEvent.keyDown(ta, { key: 'Ω', code: 'KeyZ', altKey: true })
+    fireEvent.keyDown(ta, { key: 'ㅋ', code: 'KeyZ', altKey: true })
+    expect(onToggleWrap).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(ta, { key: 'z', code: 'KeyZ' })
+    expect(onToggleWrap).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('EditPane undo-preserving edits', () => {
   let restoreExec = null
   afterEach(() => {

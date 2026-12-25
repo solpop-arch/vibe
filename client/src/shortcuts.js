@@ -44,7 +44,7 @@ export const SHORTCUTS = {
   diff:        { group:'Reading', combo:'D', label:'Show changes', short:'Diff', match:[k('d')] },
   view:        { group:'Reading', combo:'V', label:'Leave the changes view', short:'View', match:[k('v')] },
   scroll:      { group:'Reading', combo:'Space', label:'Scroll', short:'Scroll', match:[k(' ')] },
-  escape:      { group:'Reading', combo:'Esc', label:'Close search, stop editing, leave diff or focus file tree', short:'Back', match:[k('Escape')] },
+  escape:      { group:'Reading', combo:'Esc', label:'Step back, then the file tree', short:'Back', match:[k('Escape')] },
 
   indent:      { group:'Editing', combo:'Tab', label:'Indent', match:[k('Tab')] },
   save:        { group:'Editing', combo:'⌘S', label:'Save', short:'Save', match:[mod('s')] },

@@ -1,5 +1,6 @@
 import { useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { resolveKey, EDIT_FONT_PX, LINE_HEIGHT_PX, EDIT_PADDING_PX, LINE_NUM_WIDTH, FONT_MONO } from '../constants'
+import { matchShortcut } from '../shortcuts'
 import { handleOutlineKey, continueList } from '../outline'
 
 const GUTTER = `calc(${LINE_NUM_WIDTH} + 13px)`  // digits, their 12px gap, the rule
@@ -164,7 +165,7 @@ const EditPane = ({
       const s = ta.selectionStart, end = ta.selectionEnd
       applyEdit(ta, editContent.slice(0, s) + '  ' + editContent.slice(end), s + 2, s + 2)
     } else if ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 's') { e.preventDefault(); onSave() }
-    else if (e.altKey && resolveKey(e.key) === 'z') { e.preventDefault(); onToggleWrap() }
+    else if (matchShortcut(e, 'wrap')) { e.preventDefault(); onToggleWrap() }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onExitEdit() }
   }, [isMd, editContent, applyEdit, onSave, onExitEdit, onToggleWrap])
 

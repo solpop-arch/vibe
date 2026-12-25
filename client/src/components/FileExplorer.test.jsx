@@ -34,7 +34,7 @@ const setTree = () => {
 const mount = async (over = {}) => {
   const props = {
     onFileSelect: vi.fn(), isFocused: true, onFocus: vi.fn(), innerRef: null,
-    onAtRootChange: vi.fn(), refreshKey: 0, activeFilePath: null,
+    refreshKey: 0, activeFilePath: null,
     changedFiles: new Set(), gitFiles: new Map(), gitInfo: null, ...over,
   }
   const utils = render(<FileExplorer {...props} />)
@@ -52,13 +52,12 @@ beforeEach(() => {
 })
 
 describe('FileExplorer listing', () => {
-  it('lists root items with dir slash and reports at-root on mount', async () => {
-    const { props } = await mount()
+  it('lists root items with a dir slash', async () => {
+    await mount()
     expect(screen.getByText('src/')).toBeTruthy()
     expect(screen.getByText('docs/')).toBeTruthy()
     expect(screen.getByText('b.js')).toBeTruthy()
     expect(api.listFiles).toHaveBeenCalledWith('')
-    expect(props.onAtRootChange).toHaveBeenCalledWith(true)
   })
   it('click on a directory expands it (fetching once) and collapses on second click', async () => {
     await mount()

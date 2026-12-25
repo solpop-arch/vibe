@@ -8,7 +8,7 @@ import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '..
 import { resolveKey } from '../constants'
 import { matchShortcut } from '../shortcuts'
 
-const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
+const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
   header, initialExpanded, onExpandedChange,
   // Ask about unsaved tabs before a path goes away; false means don't.
   onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError, onNotice,
@@ -93,9 +93,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
       const data = await api.listFiles('')
       if (data.currentPath) rootPathRef.current = data.currentPath
       setRootItems(data.items || [])
-      onAtRootChange?.(true)
     } catch (err) { console.error('Failed to fetch root:', err) }
-  }, [onAtRootChange])
+  }, [])
 
   useEffect(() => { fetchRoot() }, [fetchRoot])
 

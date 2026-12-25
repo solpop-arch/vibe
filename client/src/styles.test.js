@@ -145,6 +145,17 @@ describe('P7 colors', () => {
   })
 })
 
+describe('P10 keyboard focus', () => {
+  it('rings buttons, links and button roles in the palette accent', () => {
+    const at = html.indexOf('button:focus-visible')
+    expect(at).toBeGreaterThan(-1)
+    const block = html.slice(at, html.indexOf('}', at))
+    for (const sel of ['[role="button"]:focus-visible', 'a:focus-visible']) expect(block).toContain(sel)
+    expect(block).toContain('outline: 2px solid var(--accent)')
+    expect(block).toContain('outline-offset: 2px')
+  })
+})
+
 describe('P9 readable type', () => {
   it('paints no text below 11px outside the link graph', () => {
     const small = []

@@ -86,7 +86,7 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
               <div style={HEADING}>{group}</div>
               <dl style={{ margin:0 }}>
                 {list.map(s => (
-                  <div key={s.id} style={{ display:'flex', justifyContent:'space-between', gap:'12px', height:'22px', alignItems:'center', fontSize:'12px' }}>
+                  <div key={s.id} style={{ display:'flex', justifyContent:'space-between', gap:'12px', minHeight:'22px', alignItems:'center', fontSize:'12px' }}>
                     <dt>{s.label}</dt>
                     <dd style={{ margin:0, fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', whiteSpace:'nowrap' }}>{s.combo}</dd>
                   </div>

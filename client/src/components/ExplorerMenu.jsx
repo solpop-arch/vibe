@@ -27,7 +27,7 @@ export default function ExplorerMenu({ x, y, items, onClose }) {
       window.removeEventListener('resize', onClose)
     }
   }, [x, y, items, index, onClose])
-  return <div ref={ref} role="menu" data-explorer-menu tabIndex={-1} style={{ position:'fixed', ...position, zIndex:1000, background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'6px', padding:'4px', outline:'none', minWidth:'190px' }}>
-    {items.map((item, i) => <button key={item.label} role="menuitem" onMouseEnter={() => setIndex(i)} onClick={() => { item.action(); onClose() }} style={{ display:'flex', justifyContent:'space-between', gap:'24px', width:'100%', minHeight:'24px', border:0, background:i === index ? 'var(--surface-2)' : 'transparent', color:'var(--text)', fontSize:'12px', textAlign:'left', cursor:'pointer' }}>{item.label}<span style={{ color:'var(--muted)' }}>{item.shortcut}</span></button>)}
+  return <div ref={ref} role="menu" data-explorer-menu tabIndex={-1} style={{ position:'fixed', ...position, zIndex:1000, background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'6px', padding:'4px', outline:'none', minWidth:'190px', boxShadow:'0 8px 32px var(--shadow)' }}>
+    {items.map((item, i) => <button key={item.label} role="menuitem" onMouseEnter={() => setIndex(i)} onClick={() => { item.action(); onClose() }} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'24px', width:'100%', minHeight:'24px', padding:'0 8px', borderRadius:'4px', border:0, background:i === index ? 'var(--surface-2)' : 'transparent', color:'var(--text)', fontSize:'12px', textAlign:'left', cursor:'pointer' }}>{item.label}<span style={{ color:'var(--muted)' }}>{item.shortcut}</span></button>)}
   </div>
 }

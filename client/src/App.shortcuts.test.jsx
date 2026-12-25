@@ -52,6 +52,9 @@ describe('shortcut list', () => {
     const combos = Object.values(SHORTCUTS).filter(s => !['Editing'].includes(s.group) && s.combo !== 'Esc').map(s => s.combo)
     expect(new Set(combos).size).toBe(combos.length)
   })
+  it('keeps every label short enough for one line of the panel', () => {
+    for (const [id, s] of Object.entries(SHORTCUTS)) expect(s.label.length, id).toBeLessThanOrEqual(34)
+  })
   it('reads the Korean layout and tells ⌘P from ⌘⇧P', () => {
     expect(matchShortcut({ key: 'ㄷ' }, 'edit')).toBe(true)
     expect(matchShortcut({ key: 'p', metaKey: true, shiftKey: true }, 'quickOpen')).toBe(false)
@@ -190,6 +193,15 @@ describe('StatusBar and HelpPanel', () => {
     fireEvent.keyDown(utils.getByRole('radio', { name: 'Light' }), { key: 'ArrowRight' })
     expect(onTheme.mock.calls).toEqual([['dark'], ['dark']])
     expect(onPalette).toHaveBeenCalledWith('rust')
+  })
+  it('keeps shortcut rows at least one line tall so a long label cannot overlap', () => {
+    const utils = help()
+    const rows = [...utils.container.querySelectorAll('dt')].map(dt => dt.parentElement)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) {
+      expect(row.style.minHeight).toBe('22px')
+      expect(row.style.height).toBe('')
+    }
   })
   it('scrolls inside when the list is taller than the window', () => {
     const utils = help()
