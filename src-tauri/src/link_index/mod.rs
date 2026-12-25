@@ -7,7 +7,7 @@ use std::sync::RwLock;
 
 use serde::Serialize;
 
-use crate::constants::IGNORED;
+use crate::constants::{is_ignored_entry, is_tmp_file, is_walk_hidden_dot};
 use crate::link_index::parser::{parse_links, LinkKind};
 use crate::link_index::resolve::{resolve_href, Resolution};
 
@@ -364,18 +364,13 @@ fn walk_md(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
         Ok(e) => e,
         Err(_) => return,
     };
+    let parent_name = dir.file_name().and_then(|n| n.to_str());
     for entry in entries.flatten() {
         let name = match entry.file_name().into_string() {
             Ok(n) => n,
             Err(_) => continue,
         };
-        if name.starts_with('.') {
-            continue;
-        }
-        if IGNORED.contains(&name.as_str()) {
-            continue;
-        }
-        if name.contains(".tmp.") {
+        if is_ignored_entry(&name, parent_name) || is_tmp_file(&name) {
             continue;
         }
         let path = entry.path();
@@ -383,6 +378,9 @@ fn walk_md(root: &Path, dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
             Ok(t) => t,
             Err(_) => continue,
         };
+        if is_walk_hidden_dot(&name, ft.is_dir()) {
+            continue;
+        }
         if ft.is_dir() {
             walk_md(root, &path, out, depth + 1);
         } else if ft.is_file() && is_md(&path) {
@@ -531,5 +529,53 @@ mod tests {
         assert!(out[0].target.is_none());
         assert!(!out[0].is_external);
         assert!(g.broken_links().is_empty());
+    }
+
+    #[test]
+    fn the_link_index_covers_claude_but_not_its_worktrees() {
+        let root = std::env::temp_dir()
+            .join(format!("vibe-link-claude-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+
+        let write_doc = |rel: &str, body: &str| -> PathBuf {
+            let full = root.join(rel);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(&full, body).unwrap();
+            full
+        };
+
+        let _readme = write_doc("README.md", "[guide](./.claude/guide.md)\n");
+        let claude_guide = write_doc(".claude/guide.md", "[note](./note.md)\n");
+        let claude_note = write_doc(".claude/note.md", "note\n");
+        let claude_orphan = write_doc(".claude/orphan.md", "standalone\n");
+        let claude_wt = write_doc(".claude/worktrees/wt/dup.md", "[missing](./nope.md)\n");
+        let dot_wt = write_doc(".worktrees/wt/dup2.md", "[missing](./nope.md)\n");
+        let hidden = write_doc(".hidden/secret.md", "[missing](./nope.md)\n");
+        let ok_wt = write_doc("worktrees/ok.md", "visible\n");
+
+        let g = LinkGraph::new();
+        g.set_root(Some(root.clone()));
+        g.build_sync();
+
+        let out = g.outgoing_links(&claude_guide);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].target.as_deref(), Some(claude_note.to_string_lossy().as_ref()));
+        assert_eq!(g.backlinks(&claude_note).len(), 1);
+
+        assert!(g.outgoing_links(&claude_wt).is_empty());
+        assert!(g.outgoing_links(&dot_wt).is_empty());
+        assert!(g.outgoing_links(&hidden).is_empty());
+        assert!(g.broken_links().is_empty());
+
+        let mut expected_orphans = vec![
+            claude_orphan.to_string_lossy().into_owned(),
+            ok_wt.to_string_lossy().into_owned(),
+        ];
+        expected_orphans.sort();
+        assert_eq!(g.orphans(), expected_orphans);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

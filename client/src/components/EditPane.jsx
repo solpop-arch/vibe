@@ -29,6 +29,41 @@ function syncLines(root, prev, next) {
   }
 }
 
+const isHighSurrogate = (c) => c >= 0xD800 && c <= 0xDBFF
+const isLowSurrogate = (c) => c >= 0xDC00 && c <= 0xDFFF
+
+// True when index `i` falls in the middle of a UTF-16 surrogate pair or `\r\n`.
+function splitsPair(str, i) {
+  if (i <= 0 || i >= str.length) return false
+  const before = str.charCodeAt(i - 1)
+  const after = str.charCodeAt(i)
+  return (isHighSurrogate(before) && isLowSurrogate(after))
+    || (before === 0x0D && after === 0x0A)
+}
+
+// Minimal [start, end) slice in `prev` to replace with `text` to reach `next`,
+// never splitting a surrogate pair or `\r\n`.
+function diffRange(prev, next) {
+  let start = 0
+  const minLen = Math.min(prev.length, next.length)
+  while (start < minLen && prev.charCodeAt(start) === next.charCodeAt(start)) start++
+  if (splitsPair(prev, start) || splitsPair(next, start)) start--
+
+  let prevEnd = prev.length
+  let nextEnd = next.length
+  while (prevEnd > start && nextEnd > start
+    && prev.charCodeAt(prevEnd - 1) === next.charCodeAt(nextEnd - 1)) {
+    prevEnd--
+    nextEnd--
+  }
+  if (splitsPair(prev, prevEnd) || splitsPair(next, nextEnd)) {
+    prevEnd++
+    nextEnd++
+  }
+
+  return { start, end: prevEnd, text: next.slice(start, nextEnd) }
+}
+
 // Line-numbered textarea. Behind it, a mirror lays out the same text with the same
 // wrapping, so each number sits beside the line it counts. The parent owns `textareaRef` (it restores scroll and focus
 // when entering edit mode) and the wrap flag (survives leaving and re-entering edit).
@@ -61,6 +96,41 @@ const EditPane = ({
     reportPosition(e.currentTarget)
   }, [syncMirror, reportPosition])
 
+  // Replace only the changed slice through execCommand so the textarea keeps
+  // its native undo stack; fall back to a controlled replacement otherwise.
+  const applyEdit = useCallback((ta, nextContent, selStart, selEnd) => {
+    const prev = ta.value
+    const canExec = prev === editContent && !nextContent.includes('\r')
+      && typeof document.execCommand === 'function'
+    if (canExec) {
+      const { start, end, text } = diffRange(prev, nextContent)
+      if (start === end && text === '') {
+        ta.setSelectionRange(selStart, selEnd)
+        reportPosition(ta)
+        return
+      }
+      const origStart = ta.selectionStart
+      const origEnd = ta.selectionEnd
+      ta.setSelectionRange(start, end)
+      const ok = text
+        ? document.execCommand('insertText', false, text)
+        : document.execCommand('delete')
+      if (ok && ta.value === nextContent) {
+        ta.setSelectionRange(selStart, selEnd)
+        reportPosition(ta)
+        return
+      }
+      ta.setSelectionRange(origStart, origEnd)
+    }
+    onEditContentChange(nextContent)
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.selectionStart = selStart
+        textareaRef.current.selectionEnd = selEnd
+      }
+    })
+  }, [editContent, onEditContentChange, reportPosition, textareaRef])
+
   const handleTextareaKeyDown = useCallback((e) => {
     // Design Ref: §4 — markdown files get outliner keymaps (Tab/Shift+Tab/Cmd+Arrow).
     // The combo is fully owned (always preventDefault) so a no-op never falls through
@@ -72,15 +142,7 @@ const EditPane = ({
         e.preventDefault()
         const ta = e.target
         const res = handleOutlineKey(editContent, ta.selectionStart, ta.selectionEnd, e)
-        if (res) {
-          onEditContentChange(res.content)
-          requestAnimationFrame(() => {
-            if (textareaRef.current) {
-              textareaRef.current.selectionStart = res.selStart
-              textareaRef.current.selectionEnd = res.selEnd
-            }
-          })
-        }
+        if (res) applyEdit(ta, res.content, res.selStart, res.selEnd)
         return
       }
       // Enter continues a list item onto the next line. Skip during IME
@@ -91,26 +153,20 @@ const EditPane = ({
         const res = continueList(editContent, ta.selectionStart, ta.selectionEnd)
         if (res) {
           e.preventDefault()
-          onEditContentChange(res.content)
-          requestAnimationFrame(() => {
-            if (textareaRef.current) {
-              textareaRef.current.selectionStart = res.selStart
-              textareaRef.current.selectionEnd = res.selEnd
-            }
-          })
+          applyEdit(ta, res.content, res.selStart, res.selEnd)
           return
         }
       }
     }
     if (e.key === 'Tab') {
       e.preventDefault()
-      const s = e.target.selectionStart, end = e.target.selectionEnd
-      onEditContentChange(editContent.slice(0, s) + '  ' + editContent.slice(end))
-      requestAnimationFrame(() => { if (textareaRef.current) { textareaRef.current.selectionStart = s + 2; textareaRef.current.selectionEnd = s + 2 } })
+      const ta = e.target
+      const s = ta.selectionStart, end = ta.selectionEnd
+      applyEdit(ta, editContent.slice(0, s) + '  ' + editContent.slice(end), s + 2, s + 2)
     } else if ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 's') { e.preventDefault(); onSave() }
     else if (e.altKey && resolveKey(e.key) === 'z') { e.preventDefault(); onToggleWrap() }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onExitEdit() }
-  }, [isMd, editContent, onEditContentChange, onSave, onExitEdit, onToggleWrap, textareaRef])
+  }, [isMd, editContent, applyEdit, onSave, onExitEdit, onToggleWrap])
 
   const editFontPx = EDIT_FONT_PX * editZoom
   const editLinePx = LINE_HEIGHT_PX * editZoom

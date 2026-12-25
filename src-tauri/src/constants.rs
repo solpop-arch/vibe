@@ -1,17 +1,33 @@
 pub const IGNORED: &[&str] = &[
     ".git",
+    ".worktrees",
     "node_modules",
     "target",
     ".next",
     "dist",
-    ".claude",
     "__pycache__",
     "venv",
     "build",
-    "bin",
     "obj",
     "vendor",
 ];
+
+/// Whether an entry `name` inside a folder named `parent` should be hidden
+/// from listings, walks, link indexing, and the file watcher.
+pub fn is_ignored_entry(name: &str, parent: Option<&str>) -> bool {
+    IGNORED.contains(&name) || (name == "worktrees" && parent == Some(".claude"))
+}
+
+/// Whether a dot-prefixed entry should be skipped during recursive walks
+/// (`walk_dir` and `link_index`). Only the `.claude` folder is walked into.
+pub fn is_walk_hidden_dot(name: &str, is_dir: bool) -> bool {
+    name.starts_with('.') && !(is_dir && name == ".claude")
+}
+
+/// Temp files created by atomic writes (ours and other tools').
+pub fn is_tmp_file(name: &str) -> bool {
+    name.contains(".tmp.")
+}
 
 /// The home folder or anything containing it (up to the file system root).
 /// Walking such a tree would freeze the app, so only its top level is used.

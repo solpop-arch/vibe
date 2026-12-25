@@ -1,4 +1,4 @@
-use crate::constants::{is_broad_root, IGNORED};
+use crate::constants::{is_broad_root, is_ignored_entry, is_tmp_file, is_walk_hidden_dot};
 use crate::error::AppError;
 use crate::state::AppState;
 use base64::Engine;
@@ -13,14 +13,6 @@ const MAX_WALK_DEPTH: u32 = 20;
 /// largest working folder measured while choosing it had about 10,000; far
 /// beyond that, listing and line-counting every document stalls the window.
 const MAX_WALK_ENTRIES: usize = 50_000;
-
-fn is_tmp_file(name: &str) -> bool {
-    name.contains(".tmp.")
-}
-
-fn is_skipped_name(name: &str) -> bool {
-    IGNORED.contains(&name) || name.starts_with('.') || is_tmp_file(name)
-}
 
 fn validate_path(root: &Path, raw: &str, allow_root: bool) -> Result<PathBuf, AppError> {
     let resolved = if raw.is_empty() {
@@ -108,20 +100,24 @@ pub fn list_files(
         Some(p) if !p.is_empty() => validate_path(&root, p, true)?,
         _ => root.canonicalize().map_err(|_| AppError::AccessDenied)?,
     };
-    let want_mtime = include_mtime.unwrap_or(false);
+    list_dir(&target, include_mtime.unwrap_or(false))
+}
 
-    let mut entries: Vec<FileEntry> = std::fs::read_dir(&target)?
+fn list_dir(target: &Path, want_mtime: bool) -> Result<DirListing, AppError> {
+    let parent_name = target.file_name().and_then(|n| n.to_str());
+    let mut entries: Vec<FileEntry> = std::fs::read_dir(target)?
         .filter_map(|e| e.ok())
         .filter(|e| {
             let name = e.file_name();
             let name_str = name.to_string_lossy();
-            !IGNORED.contains(&name_str.as_ref()) && !is_tmp_file(&name_str)
+            !is_ignored_entry(&name_str, parent_name) && !is_tmp_file(&name_str)
         })
         .map(|e| {
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
             // stat syscall only when dashboard asks for mtime — Explorer nav stays cheap
             let modified_ms = if want_mtime {
-                e.metadata().ok()
+                e.metadata()
+                    .ok()
                     .and_then(|m| m.modified().ok())
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_millis() as u64)
@@ -346,17 +342,21 @@ fn walk_dir(
         Ok(rd) => rd,
         Err(_) => return true,
     };
+    let parent_name = dir.file_name().and_then(|n| n.to_str());
     for entry in entries.filter_map(|e| e.ok()) {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if is_skipped_name(&name_str) {
+        if is_ignored_entry(&name_str, parent_name) || is_tmp_file(&name_str) {
+            continue;
+        }
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if is_walk_hidden_dot(&name_str, is_dir) {
             continue;
         }
         match budget.checked_sub(1) {
             Some(left) => *budget = left,
             None => return false,
         }
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if is_dir {
             *folder_count += 1;
             if !walk_dir(&entry.path(), files, folder_count, depth + 1, budget) {
@@ -651,6 +651,104 @@ mod tests {
         assert_eq!(top.files.len(), 1);
         assert_eq!(top.total_folders, 1);
         assert!(scan(&d, true, 4).shallow);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn scan_rel_paths(root: &Path) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = scan(root, false, MAX_WALK_ENTRIES)
+            .files
+            .into_iter()
+            .map(|f| PathBuf::from(f.path).strip_prefix(root).unwrap().to_path_buf())
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    fn listed_names(dir: &Path) -> Vec<String> {
+        list_dir(dir, false)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    }
+
+    #[test]
+    fn bin_and_claude_are_listed_but_claude_worktrees_is_not() {
+        let d = tmpdir("claude-bin");
+        for rel in [
+            "bin/tool.sh",
+            ".claude/CLAUDE.md",
+            ".claude/worktrees/wt/hidden.md",
+            ".worktrees/wt/hidden2.md",
+        ] {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+
+        // File listing (list_dir)
+        assert_eq!(listed_names(&d), vec![".claude", "bin"]);
+        assert_eq!(listed_names(&d.join(".claude")), vec!["CLAUDE.md"]);
+
+        // Recursive walk (scan / walk_dir)
+        assert_eq!(
+            scan_rel_paths(&d),
+            vec![
+                Path::new(".claude").join("CLAUDE.md"),
+                Path::new("bin").join("tool.sh"),
+            ]
+        );
+
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_worktrees_folder_elsewhere_is_listed() {
+        let d = tmpdir("worktrees-ok");
+        for rel in ["worktrees/a.md", "docs/worktrees/b.md"] {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+
+        assert_eq!(listed_names(&d), vec!["docs", "worktrees"]);
+        assert_eq!(listed_names(&d.join("docs")), vec!["worktrees"]);
+        assert_eq!(
+            scan_rel_paths(&d),
+            vec![
+                Path::new("docs").join("worktrees").join("b.md"),
+                Path::new("worktrees").join("a.md"),
+            ]
+        );
+
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn other_dot_folders_are_still_skipped_by_the_walk() {
+        let d = tmpdir("dot-walk");
+        for rel in [
+            ".claude/guide.md",
+            ".claude/.secret.md",
+            ".claude/.inner/x.md",
+            ".github/ci.yml",
+            ".env",
+            "visible.md",
+        ] {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+
+        assert_eq!(
+            scan_rel_paths(&d),
+            vec![
+                Path::new(".claude").join("guide.md"),
+                PathBuf::from("visible.md"),
+            ]
+        );
+
         let _ = std::fs::remove_dir_all(&d);
     }
 
