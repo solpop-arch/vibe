@@ -47,9 +47,9 @@ On macOS, open the DMG and drag the app to your Applications folder.
 
 This is especially useful when returning to a project after an AI session — you can quickly orient yourself without digging through the file tree.
 
-**Multiple projects** — Register projects and switch between them with Cmd+1–9.
+**Multiple projects** — Switch projects from the top of the file list or with ⌘O, and jump to the first nine with ⌘1–9. Each project remembers its open tabs and folders.
 
-**Light, dark and color** — Indigo by default, or Rust, each in light and dark. Pick from the Theme button in the footer; ⌘⇧L (Ctrl+Shift+L on Windows/Linux) switches light and dark.
+**Light, dark and color** — Indigo by default, or Rust, each in light and dark. Press `?` to pick; ⌘⇧L (Ctrl+Shift+L on Windows/Linux) switches light and dark.
 
 <br>
 
@@ -76,26 +76,41 @@ A file opens in the current project if it is inside it. Otherwise vibe switches 
 
 ## Keyboard Shortcuts
 
-| Key | Action |
-|---|---|
-| `Arrow Up/Down` | Navigate files |
-| `Enter` | Open file |
-| `Backspace` | Parent directory |
-| `E` | Edit mode |
-| `D` | Diff view |
-| `Ctrl+S` | Save |
-| `Ctrl+B` | Toggle sidebar |
-| `Ctrl+R` | Refresh |
-| `Ctrl+Shift+L` | Toggle dark mode |
-| `Cmd+1-9` | Switch between projects |
-| `A` / `Shift+A` | New file / New folder |
-| `R` | Rename |
-| `D` | Move to Trash |
-| `C` | Copy path |
-| `Space` / `Shift+Space` | Page scroll |
-| `Esc` | Close / Back |
+On Windows and Linux `⌘` is `Ctrl`. Press `?` in the app to see this list.
 
-> Tip: Drag the sidebar's right edge to resize it. Double-click the edge to reset to the default width.
+| Key | Where | Action |
+|---|---|---|
+| `⌘O` / `⌘⇧O` | Anywhere | Switch project / Add a folder |
+| `⌘1`–`⌘9` | Anywhere | Open project 1 to 9 |
+| `⌘P` | Anywhere | Open a file by name or path |
+| `⌘⇧D` | Anywhere | Show changed files, and go back |
+| `⌥⌘↓` / `⌥⌘↑` | Anywhere | Next / previous changed file |
+| `⌃Tab` / `⌃⇧Tab` | Anywhere | Next / previous tab |
+| `⌘W` / `⌘⇧T` | Anywhere | Close tab (quits when none is open) / Reopen closed tab |
+| `⌘[` / `⌘]` | Anywhere | Back / Forward |
+| `⌘B` / `⌘⇧E` | Anywhere | Show or hide the sidebar / Go to the file tree |
+| `⌘R` | Anywhere | Refresh |
+| `⌘⇧L` | Anywhere | Light or dark |
+| `⌘+` / `⌘-` / `⌘0` | Markdown, Editing | Text size |
+| `?` | Anywhere | Shortcuts, light or dark, and color |
+| `↑` / `↓` | File tree | Move |
+| `→` / `←` | File tree | Open / close a folder, or step in / out |
+| `Enter` | File tree | Open |
+| `A` / `⇧A` | File tree | New file / New folder |
+| `R` | File tree | Rename |
+| `C` | File tree | Copy path |
+| `⌘⌫` | File tree | Move to Trash |
+| `E` | Reading | Edit |
+| `D` / `V` | Reading | Show changes / Leave the changes view |
+| `⇧D` | Changes | Side by side or inline |
+| `⌘F` | Reading | Search in the file |
+| `Space` / `⇧Space` | Reading | Page down / up |
+| `⌘S` | Editing | Save |
+| `⌘⇧V` | Editing | Edit or preview (markdown) |
+| `⌥Z` | Editing | Wrap lines |
+| `Esc` | Anywhere | Close search, stop editing, leave changes, then the file tree |
+
+> Tip: Right-click a file or folder for the same actions. Drag the sidebar's right edge to resize it. Double-click the edge to reset to the default width.
 
 <br>
 
