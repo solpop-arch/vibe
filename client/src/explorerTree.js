@@ -17,6 +17,24 @@ export function flattenVisible(rootItems, expandedDirs, childrenCache) {
   return result
 }
 
+// Ancestor directories of the given paths, as a set. Collapsed folders use it to
+// show that one of their files changed without walking every changed path.
+export function computeChangedDirs(paths) {
+  const dirs = new Set()
+  if (!paths) return dirs
+  for (const absPath of paths) {
+    let cur = absPath
+    for (;;) {
+      const slash = cur.lastIndexOf('/')
+      if (slash < 0) break
+      cur = cur.slice(0, slash)
+      if (!cur) break
+      dirs.add(cur)
+    }
+  }
+  return dirs
+}
+
 // Bubble git states up to ancestor directories (below `root`): path → strongest state.
 export function computeDirtyDirs(gitFiles, root) {
   const map = new Map()

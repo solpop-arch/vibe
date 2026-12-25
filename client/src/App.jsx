@@ -1278,6 +1278,8 @@ function App() {
     return n
   }, [shownText])
   const statusBranch = !sidebarVisible && gitInfo.isRepo ? (gitInfo.branch || '(detached)') : null
+  // Only the tab paths matter to QuickOpen; keep the set while tabs stay put.
+  const openPaths = useMemo(() => new Set(tabs.map(t => t.file.path)), [tabs])
 
   const noticeHasError = notices.some(n => n.kind === 'error')
   const noticeBox = notices.length > 0 && (
@@ -1299,7 +1301,7 @@ function App() {
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
-      {quickOpen && <QuickOpen files={fileIndex?.files || []} loading={!fileIndex} partial={fileIndex?.partial} rootPath={rootPath} gitFiles={gitInfo.filesByAbs} openPaths={new Set(tabs.map(t => t.file.path))} currentPath={selectedFile?.path} onOpen={handleFileSelect} onClose={() => setQuickOpen(false)} />}
+      {quickOpen && <QuickOpen files={fileIndex?.files || []} loading={!fileIndex} partial={fileIndex?.partial} rootPath={rootPath} gitFiles={gitInfo.filesByAbs} openPaths={openPaths} currentPath={selectedFile?.path} onOpen={handleFileSelect} onClose={() => setQuickOpen(false)} />}
       {switcherOpen && (
         <ProjectSwitcher
           projects={projects}

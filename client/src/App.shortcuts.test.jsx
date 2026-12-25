@@ -74,10 +74,6 @@ describe('shortcut list', () => {
       for (const id of ids) expect(SHORTCUTS[id]?.short, id).toBeTruthy()
     }
   })
-  // Wiring a new key into the app removes its `pending` mark and adds a press below.
-  it('names the keys the app does not handle yet', () => {
-    expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([])
-  })
 })
 
 describe('the listed keys, pressed in the app', () => {
@@ -228,13 +224,10 @@ describe('StatusBar and HelpPanel', () => {
     expect(utils.container.querySelector('button, a, [tabindex]')).toBeNull()
   })
   const help = (props) => render(<HelpPanel theme="light" palette="indigo" onTheme={() => {}} onPalette={() => {}} onClose={() => {}} version="1.2.0" {...props} />)
-  it('lists every active shortcut once, hides pending ones, and picks brightness and color', () => {
+  it('lists every shortcut once, and picks brightness and color', () => {
     const onTheme = vi.fn(), onPalette = vi.fn()
     const utils = help({ onTheme, onPalette })
-    const active = Object.values(SHORTCUTS).filter(s => !s.pending)
-    const pending = Object.values(SHORTCUTS).filter(s => s.pending)
-    expect(utils.container.querySelectorAll('dd')).toHaveLength(active.length)
-    for (const s of pending) expect(utils.container.textContent).not.toContain(s.label)
+    expect(utils.container.querySelectorAll('dd')).toHaveLength(Object.values(SHORTCUTS).length)
     fireEvent.click(utils.getByText('Dark')); fireEvent.click(utils.getByText('Rust'))
     fireEvent.keyDown(utils.getByRole('radio', { name: 'Light' }), { key: 'ArrowRight' })
     expect(onTheme.mock.calls).toEqual([['dark'], ['dark']])

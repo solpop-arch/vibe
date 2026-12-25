@@ -4,7 +4,7 @@ import ExplorerRow from './ExplorerRow'
 import ExplorerNameInput from './ExplorerNameInput'
 import ExplorerMenu from './ExplorerMenu'
 import { SidebarHeader } from './ProjectSwitcher'
-import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
+import { flattenVisible, computeDirtyDirs, computeChangedDirs, ancestorDirs, parentPathOf } from '../explorerTree'
 import { resolveKey } from '../constants'
 import { matchShortcut } from '../shortcuts'
 
@@ -86,6 +86,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
 
   // Bubble up: map of directory abs paths → 'new'|'changed' (changed wins over new).
   const dirtyDirs = useMemo(() => computeDirtyDirs(gitFiles, rootPathRef.current), [gitFiles])
+  // Folders holding an externally changed file, built once per change set.
+  const changedDirs = useMemo(() => computeChangedDirs(changedFiles), [changedFiles])
 
   // Fetch root
   const fetchRoot = useCallback(async () => {
@@ -390,7 +392,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, refr
           const isActive   = item.path === activeFilePath
           const isSelected = idx === selectedIndex && isFocused
           const isHovered  = hoveredPath === item.path
-          const isChanged  = changedFiles?.has(item.path) || (item.isDirectory && !expandedDirs.has(item.path) && [...(changedFiles || [])].some(path => path.startsWith(item.path + '/')))
+          const isChanged  = changedFiles?.has(item.path) || (item.isDirectory && !expandedDirs.has(item.path) && changedDirs.has(item.path))
           const isExpanded = item.isDirectory && expandedDirs.has(item.path)
           const highlight  = isSelected || isHovered
 

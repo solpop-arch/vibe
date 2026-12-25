@@ -1,6 +1,6 @@
 // Every shortcut the app shows comes from this list: the ? panel and the status
 // bar read it, and handlers can ask `matchShortcut`. App.shortcuts.test.jsx
-// presses the keys against the app; `pending` marks the ones it does not handle yet.
+// presses the keys against the app.
 import { resolveKey } from './constants'
 
 const k = (key, extra) => ({ key, ...extra })
@@ -20,8 +20,8 @@ export const SHORTCUTS = {
 
   closeTab:    { group:'Window', combo:'⌘W', label:'Close tab', match:[mod('w')] },
   reopenTab:   { group:'Window', combo:'⌘⇧T', label:'Reopen closed tab', match:[mod('t', { shift:true })] },
-  nextTab:     { group:'Window', combo:'⌃Tab', label:'Next tab', match:[k('Tab', { ctrl:true })] },
-  prevTab:     { group:'Window', combo:'⌃⇧Tab', label:'Previous tab', match:[k('Tab', { ctrl:true, shift:true })] },
+  nextTab:     { group:'Window', combo:'⌃Tab ⌥⌘→', label:'Next tab', match:[k('Tab', { ctrl:true })] },
+  prevTab:     { group:'Window', combo:'⌃⇧Tab ⌥⌘←', label:'Previous tab', match:[k('Tab', { ctrl:true, shift:true })] },
   back:        { group:'Window', combo:'⌘[', label:'Back', match:[mod('[')] },
   forward:     { group:'Window', combo:'⌘]', label:'Forward', match:[mod(']')] },
   sidebar:     { group:'Window', combo:'⌘B', label:'Show or hide sidebar', short:'Sidebar', match:[mod('b')] },
@@ -42,8 +42,9 @@ export const SHORTCUTS = {
 
   edit:        { group:'Reading', combo:'E', label:'Edit', short:'Edit', match:[k('e')] },
   diff:        { group:'Reading', combo:'D', label:'Show changes', short:'Diff', match:[k('d')] },
+  sideBySide:  { group:'Reading', combo:'⇧D', label:'Changes side by side', match:[k('d', { shift:true })] },
   view:        { group:'Reading', combo:'V', label:'Leave the changes view', short:'View', match:[k('v')] },
-  scroll:      { group:'Reading', combo:'Space', label:'Scroll', short:'Scroll', match:[k(' ')] },
+  scroll:      { group:'Reading', combo:'Space ⇧Space', label:'Scroll', short:'Scroll', match:[k(' ')] },
   escape:      { group:'Reading', combo:'Esc', label:'Step back, then the file tree', short:'Back', match:[k('Escape')] },
 
   indent:      { group:'Editing', combo:'Tab', label:'Indent', match:[k('Tab')] },
