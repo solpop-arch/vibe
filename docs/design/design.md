@@ -34,7 +34,7 @@
 ## Color
 
 - **Approach:** Ink & Indigo — 중성 바탕, 차가운 먹색 글자, 강조색은 하나. 색마다 역할을 맡긴다.
-- **색 벌:** `Indigo`(기본)와 `Rust` 둘이며 각각 라이트·다크가 있다. 푸터의 Theme 단추를 눌러 밝기와 색을 함께 고르고, 다음 실행에도 유지된다. 모르는 저장값은 Indigo로 보인다. 브랜드 기본은 Indigo이고 앱 아이콘·파비콘은 늘 Indigo다.
+- **색 벌:** `Indigo`(기본)와 `Rust` 둘이며 각각 라이트·다크가 있다. `?` 창 위쪽에서 밝기와 색을 고르고, 다음 실행에도 유지된다. 모르는 저장값은 Indigo로 보인다. 브랜드 기본은 Indigo이고 앱 아이콘·파비콘은 늘 Indigo다.
 - **구조:** `client/index.html`의 `:root`·`[data-theme="dark"]`가 Indigo, `[data-palette="rust"]`(+`[data-theme="dark"]`)가 아홉 색(`bg`·`surface`·`surface-2`·`text`·`muted`·`accent`·`accent-sub`·`link`·`border`)만 덮어쓴다. 색 벌을 더하려면 이 변수 묶음 둘과 `client/src/palettes.js` 한 줄이면 된다. `client/public/appearance.js`가 첫 화면이 그려지기 전에 저장값을 적용한다.
 - **역할 분리:**
   - `--accent` — 활성 파일, 변경 표시, 미저장, 포커스, 로고 마침표. 바뀐 것과 지금 보고 있는 것.
@@ -127,8 +127,8 @@
 - **Max content width in viewer:** 72ch for prose/markdown, full width for code
 - **Line height in viewer:** 1.75 — generous, reading-focused
 - **Border radius:** `sm:4px md:6px lg:8px window:10px`
-- **No toolbar.** 두 단이 전부다. 뷰어 위에는 열린 파일이 있을 때의 탭 바(30px, `--bg`, 활성 탭은 `--surface` + `2px` `--accent` 밑줄)와 파일 헤더(34px)가 있고, 창 아래에는 22px 푸터(`--bg` 위 `--muted` 글자, `1px` 윗선)가 있다. 푸터는 단축키 설명이지 도구 모음이 아니다.
-- **밝기·색 고르기:** 푸터의 Theme 단추가 작은 메뉴(Brightness: Light/Dark, Color: Indigo/Rust)를 연다. 방향키·Enter로 고르고 Esc로 닫는다. `⌘⇧L`은 밝기만 바꾼다. 바로 바뀌고 다음 실행에도 유지된다. 단추는 독립 컴포넌트(`AppearanceMenu.jsx`)다.
+- **No toolbar.** 두 단이 전부다. 뷰어 위에는 열린 파일이 있을 때의 탭 바(30px, `--bg`, 활성 탭은 `--surface` + `2px` `--accent` 밑줄)와 파일 헤더(34px)가 있고, 창 아래에는 24px 상태바(`--bg` 위 `--muted` 글자, `1px` 윗선)가 있다. 상태바에는 단축키 설명과 경로·줄 수·저장 상태만 있고 누를 것이 없다. 프로젝트 전환은 파일 목록 맨 위의 프로젝트 이름에서 한다.
+- **밝기·색 고르기:** `?` 창(`HelpPanel.jsx`) 맨 위의 Brightness(Light/Dark)와 Color(Indigo/Rust)에서 고른다. `⌘⇧L`은 밝기만 바꾼다. 바로 바뀌고 다음 실행에도 유지된다.
 
 ## Explorer Conventions
 
@@ -136,19 +136,17 @@
 - File names: Geist, 13px
 - Active file: accent `·` dot to the left (not a background fill)
 - Hovered item: `background: var(--surface-2)` + `2px` left border in `--accent`
-- Explorer root header: `11px`, uppercase, `letter-spacing: 0.08em`, `--muted` color
+- 맨 위: 프로젝트 이름(누르면 전환 목록), 그 아래 브랜치와 `N changed`, `+`, `?`
 
 ## File-Changed Indicator
 
-- Badge with `background: var(--accent-sub)`, `color: var(--accent)`, pulsing opacity animation
-- 2s ease-in-out infinite — `0%/100%: opacity 1`, `50%: opacity 0.6`
-- Reads as: "something happened" — not alarming, just warm acknowledgement
+- 바깥에서 바뀐 파일의 행 오른쪽에 6px `--accent` 점. 움직이지 않는다. 폴더를 닫으면 점이 폴더로 올라간다
 
 ## State Indicators
 
 - **원칙:** 상태 표시는 가볍고 subtle하게. 큰 점(●)이나 무거운 아이콘 대신, 색상 변화 + 가벼운 텍스트 기호로.
 - **Unsaved (dirty):** 파일명 색상 `var(--text)` → `var(--accent)` 전환 (150ms) + 이름 뒤 ` *` (애스터리스크). 무거운 ● 금지.
-- **Externally changed:** 헤더에 작은 텍스트 배지 `changed externally` (10px, warning 글자색만, 배경 없음). 모달이나 알림창 아님.
+- **Changed on disk:** 편집 중인 파일이 바깥에서 바뀌면 헤더 아래 한 줄로 알리고 `Load from disk` 단추를 둔다(warning 글자색). 모달이나 알림창 아님.
 - **Git status badge:** `●` 9px — 파일/대시보드 문서 행 우측 끝. 상태별 색상:
   - `added` → `var(--success)` 초록
   - `untracked` → `var(--git-untracked)` 청록

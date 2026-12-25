@@ -2,19 +2,14 @@
 
 ## [Unreleased]
 
-- Open files by name or path with ⌘P; markdown preview now uses ⌘⇧V.
-- Navigate changed files and reopen closed tabs with keyboard shortcuts. Escape now returns focus to the file tree instead of closing a tab.
-- The save question names the unsaved files, starts on Save, takes ⌘S, and keeps Tab inside; a key still held down presses nothing.
-- A file changed on disk while you edit it is announced on its own line with a Load from disk button (replaces the small header label and the L key); a deleted file says so.
-- Delete in the file tree is ⌘⌫; the D key no longer deletes.
-- A file that can't be read gets its own screen with Try again and Copy path instead of showing the error as its text.
-- Right-click the file tree for a menu: new file or folder, rename, copy path, copy relative path and Move to Trash. The menu keeps the keyboard while it is open and stays on screen at the window's edge.
-- ← and → close and open folders in the file tree. A changed file shows a small dot that moves up to its folder when the folder is closed.
-- Copying a path now says so for a moment; a failed copy stays until you close it.
-
 ### Added
 - Open files directly — `open -a vibe <file or folder>` on macOS and `vibe <file>` on first launch; a file outside the current project switches to the deepest registered project holding it (else its folder), after asking about unsaved tabs
 - Per-project memory — open tabs, the active tab and expanded folders are restored when returning to a project, and launching without a folder reopens the last project
+- `⌘P` opens a file by name or path; `⌥⌘↓` / `⌥⌘↑` walk through changed files; `⌘⇧T` reopens a closed tab
+- Right-click menu in the file tree — new file or folder, rename, copy path or relative path, Move to Trash
+- `←` and `→` close and open folders in the file tree
+- Links to a section of another document (`other.md#section`) go to that section
+- A file that can't be read gets its own screen with Try again and Copy path
 
 ### Changed
 - Deleting in the explorer asks first and moves to the Trash
@@ -30,6 +25,12 @@
 - The bottom status bar is now read-only — it shows context shortcuts, git branch (when the sidebar is hidden), relative file path, line count and unsaved state, with no buttons
 - New default colors: Indigo, with a matching logo dot and app icon. The earlier rust accent stays selectable as "Rust"
 - Pressing `?` opens shortcuts, light/dark and color selection, git badge legend and version in one panel (`⌘⇧L` still switches light/dark)
+- `Esc` steps back and then returns to the file tree instead of closing the tab; `⌘W` closes tabs, and quits only when none is open
+- Delete in the file tree is `⌘⌫` (`Ctrl+⌫` on Windows and Linux) instead of `D`; markdown preview is `⌘⇧V`
+- The save question names the unsaved files and starts on Save
+- A file changed on disk while you edit it is announced on its own line with a Load from disk button
+- Changed files show a small dot that moves up to the folder when it is closed; the side-by-side diff marks lines with + and −
+- Copying a path says so for a moment
 - Easier-to-read muted text and clearer separation between links, changes and search matches
 
 ### Fixed
@@ -47,6 +48,13 @@
 - Table-of-contents and footnote links work; numbered and quoted checkboxes can be ticked
 - Hard-to-see hints on the start screen and line numbers are readable
 - Projects are no longer limited to 10 — adding an eleventh dropped the first
+- Files with Windows line endings keep them, and the cursor no longer drifts while editing them
+- Answering "Create it again?" or "Overwrite?" never replaces a version that arrived in the meantime
+- Reloading the window can no longer drop unsaved text
+- Links with `./` or `../` open the same tab as the file tree
+- Wrap lines (`⌥Z`) works on a Mac keyboard
+- Keys go where the focus is: Enter and Space press a focused button, and the file tree stays quiet while the dashboard is in use
+- Faster file tree and `⌘P` in large projects
 
 ## [1.2.0] - 2026-05-12
 

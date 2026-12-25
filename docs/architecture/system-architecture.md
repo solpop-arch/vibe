@@ -255,8 +255,8 @@ rootReady=true   →  Left: FileExplorer (항상)
 - `loadDashboard()` — `list_all_files` → 언어 통계, 문서 그룹, 최근 변경 계산
 - `loadGitStatus()` — `git_status` → `Map<absPath, state>` 변환 + 변경 감지 최적화
 - `onFileChanged` 리스너 — explorer refresh, git refetch, dashboard debounce, recent changes 갱신
-- `requireClean` 패턴 — 편집 중 파일 전환/닫기 시 "저장하시겠습니까?" 모달
-- 글로벌 keydown: `Ctrl+B` sidebar, `Ctrl+Shift+L` theme, `Cmd+1-9` project switch, `Ctrl+R` refresh, `Esc` close/exit, viewer keys (E/D/L/Space)
+- `guard` — 저장 안 한 탭이 걸린 일(닫기·전환·삭제·이름 바꾸기·종료)을 하기 전에 파일 이름을 적은 저장 확인 창을 띄운다
+- 글로벌 keydown: 단축키 목록은 `shortcuts.js` 하나이고 `?` 창과 상태바가 이것을 읽는다. 키 처리도 `matchShortcut`으로 같은 목록을 쓸 수 있다
 
 #### `FileExplorer.jsx` — Tree Navigation
 
