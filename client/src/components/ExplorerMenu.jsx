@@ -10,6 +10,9 @@ export default function ExplorerMenu({ x, y, items, onClose }) {
     ref.current.focus()
     const key = e => {
       e.stopImmediatePropagation()
+      // A shortcut the menu does not use (⌘W, say) must not reach the window
+      // and close it while the menu is up.
+      if (e.metaKey || e.ctrlKey) e.preventDefault()
       if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % items.length) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i + items.length - 1) % items.length) }
       else if (e.key === 'Enter') { e.preventDefault(); if (e.repeat) return; items[index].action(); onClose() }

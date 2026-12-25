@@ -35,6 +35,7 @@ import HelpPanel from './components/HelpPanel'
 
 afterEach(cleanup)
 Element.prototype.scrollIntoView = () => {}
+Element.prototype.scrollBy = () => {}
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn() }, configurable: true })
 const settle = () => act(() => new Promise(r => setTimeout(r, 20)))
 const eventFor = (s) => ({ key: s.key, metaKey: !!s.mod, ctrlKey: !!s.ctrl, shiftKey: !!s.shift, altKey: !!s.alt })
@@ -42,6 +43,12 @@ const eventFor = (s) => ({ key: s.key, metaKey: !!s.mod, ctrlKey: !!s.ctrl, shif
 const press = async (id, n = 0) => {
   fireEvent.keyDown(document.activeElement ?? document.body, eventFor(SHORTCUTS[id].match[n]))
   await settle()
+}
+const keyEvent = (key, opts = {}) => new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts })
+const openTheFile = async (utils) => {
+  const explorer = utils.getByLabelText('Switch project: r').closest('[tabindex="0"]')
+  act(() => explorer.focus())
+  await press('open')
 }
 
 describe('shortcut list', () => {
@@ -77,6 +84,8 @@ describe('the listed keys, pressed in the app', () => {
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/r', name: 'r' }, { path: '/s', name: 's' }]))
+    // These keys read the platform: the file tree takes ⌘⌫ on a Mac.
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
     api.setRoot.mockClear(); api.closeWindow.mockClear(); api.pickFolder.mockClear(); api.openExternal.mockClear()
     api.listAllFiles.mockReset().mockResolvedValue({ rootPath: '/r', files: [] })
     api.listFiles.mockReset().mockResolvedValue({ currentPath: '/r', items: [{ path: '/r/a.md', name: 'a.md', isDirectory: false }] })
@@ -172,6 +181,43 @@ describe('the listed keys, pressed in the app', () => {
     expect(api.closeWindow).not.toHaveBeenCalled()
     fireEvent.keyDown(window, { key: 'Escape' }); await settle()
     expect(utils.queryByRole('menu')).toBeNull()
+  })
+  it('comes back to the tab on ⌘W from the dashboard, and quits only when no tabs are left', async () => {
+    const utils = await start()
+    await openTheFile(utils)
+    expect(utils.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    await press('changes')
+    expect(utils.queryByRole('button', { name: 'Copy' })).toBeNull()
+    await press('closeTab')
+    expect(api.closeWindow).not.toHaveBeenCalled()
+    expect(utils.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    await press('closeTab')   // the tab that came back
+    expect(utils.queryByRole('button', { name: 'Copy' })).toBeNull()
+    await press('closeTab')   // no tabs left: the window closes
+    expect(api.closeWindow).toHaveBeenCalledTimes(1)
+  })
+  it('leaves Space to a focused control and scrolls the document with it', async () => {
+    const utils = await start()
+    await openTheFile(utils)
+    const copy = utils.getByRole('button', { name: 'Copy' })
+    const onButton = keyEvent(' ')
+    fireEvent(copy, onButton)
+    expect(onButton.defaultPrevented).toBe(false)
+    const onText = keyEvent(' ')
+    fireEvent(utils.getByText('hello'), onText)
+    expect(onText.defaultPrevented).toBe(true)
+  })
+  it('prevents the default of ⌘W while the explorer menu is open, keeping menu and tab', async () => {
+    const utils = await start()
+    await openTheFile(utils)
+    fireEvent.contextMenu(utils.getByRole('treeitem', { name: /a\.md/ }), { clientX: 80, clientY: 80 })
+    const event = keyEvent('w', { metaKey: true })
+    fireEvent(window, event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(utils.getByRole('menu')).toBeTruthy()
+    expect(utils.getAllByText('a.md').length).toBeGreaterThan(1)
+    expect(utils.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect(api.closeWindow).not.toHaveBeenCalled()
   })
 })
 

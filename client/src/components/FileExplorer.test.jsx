@@ -47,6 +47,8 @@ const names = () => [...document.querySelectorAll('[draggable], span')].map(e =>
 beforeEach(() => {
   vi.clearAllMocks()
   setTree()
+  // The delete key reads the platform; the Mac one is ⌘⌫.
+  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
   Object.assign(navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } })
   window.confirm = vi.fn(() => Promise.resolve(true))
 })
@@ -523,6 +525,72 @@ describe('Explorer context menu', () => {
     await waitFor(() => expect(document.activeElement).toBe(input))
     fireEvent.change(input, { target: { value: 'note.md' } })
     expect(screen.getByRole('textbox')).toBeTruthy()
+  })
+})
+
+describe('FileExplorer platform delete key', () => {
+  it('takes Ctrl+⌫ off a Mac and only ⌘⌫ on one', async () => {
+    await mount()
+    window.confirm = vi.fn(() => Promise.resolve(false))
+    Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true })
+    key('Backspace', { ctrlKey: true })
+    expect(window.confirm).toHaveBeenCalledWith('Move src to Trash?')
+    window.confirm.mockClear()
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
+    key('Backspace', { ctrlKey: true })
+    expect(window.confirm).not.toHaveBeenCalled()
+    key('Backspace', { metaKey: true })
+    expect(window.confirm).toHaveBeenCalledWith('Move src to Trash?')
+  })
+})
+
+describe('FileExplorer keys on controls', () => {
+  it('lets Enter press a header button and still opens the selected row', async () => {
+    const header = { name: 'r', open: false, onToggle: vi.fn(), onShowChanged: vi.fn(), onHelp: vi.fn() }
+    const { props } = await mount({ header })
+    const help = screen.getByLabelText('Shortcuts and appearance')
+    help.focus()
+    const onButton = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    fireEvent(help, onButton)
+    expect(onButton.defaultPrevented).toBe(false)
+    expect(props.onFileSelect).not.toHaveBeenCalled()
+    key('ArrowDown'); key('ArrowDown')   // a.md
+    const row = screen.getByRole('treeitem', { name: /a\.md/ })
+    const onRow = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    fireEvent(row, onRow)
+    expect(onRow.defaultPrevented).toBe(true)
+    expect(props.onFileSelect).toHaveBeenCalledWith(expect.objectContaining({ name: 'a.md' }))
+  })
+})
+
+describe('FileExplorer keys outside the tree', () => {
+  it('ignores its keys while the dashboard has focus and hears them again in the tree', async () => {
+    const { props, container } = await mount()
+    const dash = document.createElement('div')
+    dash.innerHTML = '<button type="button">row</button>'
+    document.body.appendChild(dash)
+    try {
+      window.confirm = vi.fn(() => Promise.resolve(false))
+      const dashRow = dash.querySelector('button')
+      dashRow.focus()
+      expect(document.activeElement).toBe(dashRow)
+      const press = (k, opts = {}) => {
+        const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts })
+        fireEvent(document.activeElement, event)
+        return event
+      }
+      press('Backspace', { metaKey: true })
+      press('r')
+      press('a')
+      press('c')
+      expect(window.confirm).not.toHaveBeenCalled()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+      container.firstChild.focus()
+      press('r')
+      expect(await screen.findByRole('textbox')).toBeTruthy()
+      expect(props.onFileSelect).not.toHaveBeenCalled()
+    } finally { dash.remove() }
   })
 })
 
