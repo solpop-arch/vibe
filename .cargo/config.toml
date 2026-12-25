@@ -1,0 +1,4 @@
+# Intermediate build files go to one place under CARGO_HOME instead of each
+# checkout's target/, with a folder per checkout. The app itself stays in target/.
+[build]
+build-dir = "{cargo-cache-home}/build/vibe/{workspace-path-hash}"
