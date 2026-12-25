@@ -8,8 +8,8 @@ const mod = (key, extra) => k(key, { mod: true, ...extra })
 const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 export const SHORTCUTS = {
-  projects:    { group:'Projects', combo:'⌘O',   label:'Switch project', short:'Projects', match:[mod('o')], pending:true },
-  addFolder:   { group:'Projects', combo:'⌘⇧O',  label:'Add folder', match:[mod('o', { shift:true })], pending:true },
+  projects:    { group:'Projects', combo:'⌘O',   label:'Switch project', short:'Projects', match:[mod('o')] },
+  addFolder:   { group:'Projects', combo:'⌘⇧O',  label:'Add folder', match:[mod('o', { shift:true })] },
   projectN:    { group:'Projects', combo:'⌘1–9', label:'Open project 1 to 9', match:digits.map(d => mod(d)) },
 
   quickOpen:   { group:'Find', combo:'⌘P', label:'Open file', short:'Open file', match:[mod('p')], pending:true },

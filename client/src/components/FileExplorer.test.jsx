@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Characterization tests: pin FileExplorer's current behavior before splitting it up.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 
 vi.mock('../api', () => ({
   listFiles: vi.fn(),
@@ -169,19 +169,17 @@ describe('FileExplorer create / rename / delete', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
   })
-  it('header buttons start a root-level file/folder creation', async () => {
+  it('header + button starts a root-level file creation; without header nothing is drawn', async () => {
     await mount()
-    fireEvent.click(screen.getByText('new file'))
-    let input = await screen.findByRole('textbox')
+    expect(screen.queryByLabelText('New file')).toBeNull()
+    cleanup()
+    await mount({ header: { name: 'r', open: false, onToggle: vi.fn(), onShowChanged: vi.fn(), onHelp: vi.fn() } })
+    fireEvent.click(screen.getByLabelText('New file'))
+    const input = await screen.findByRole('textbox')
     fireEvent.change(input, { target: { value: 'z.txt' } })
     fireEvent.submit(input.closest('form'))
     await waitFor(() => expect(api.createItem).toHaveBeenCalledWith(`${ROOT}/z.txt`, false))
     await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
-    fireEvent.click(screen.getByText('new folder'))
-    input = await screen.findByRole('textbox')
-    fireEvent.change(input, { target: { value: 'zz' } })
-    fireEvent.submit(input.closest('form'))
-    await waitFor(() => expect(api.createItem).toHaveBeenCalledWith(`${ROOT}/zz`, true))
   })
   it('r renames the selected item with the name prefilled', async () => {
     await mount()
@@ -262,15 +260,19 @@ describe('FileExplorer reveal / refresh', () => {
 })
 
 describe('FileExplorer git decorations', () => {
-  it('shows nothing when not a repo, and branch + dirty count / clean when it is', async () => {
-    const { props, rerender } = await mount({ gitInfo: { isRepo: false } })
+  it('shows branch and changed count in SidebarHeader when a repo, and nothing when not', async () => {
+    const onShowChanged = vi.fn()
+    const header = { name: 'r', open: false, onToggle: vi.fn(), onShowChanged, onHelp: vi.fn() }
+    const { props, rerender } = await mount({ header, gitInfo: { isRepo: false } })
     expect(screen.queryByText(/⎇/)).toBeNull()
+    expect(screen.queryByText(/changed$/)).toBeNull()
     rerender(<FileExplorer {...props} gitInfo={{ isRepo: true, branch: 'main', dirtyCount: 3 }} />)
     expect(screen.getByText('⎇ main')).toBeTruthy()
-    expect(screen.getByText('● 3')).toBeTruthy()
+    fireEvent.click(screen.getByText('3 changed'))
+    expect(onShowChanged).toHaveBeenCalledTimes(1)
     rerender(<FileExplorer {...props} gitInfo={{ isRepo: true, branch: null, dirtyCount: 0 }} />)
     expect(screen.getByText('⎇ (detached)')).toBeTruthy()
-    expect(screen.getByText('clean')).toBeTruthy()
+    expect(screen.queryByText(/changed$/)).toBeNull()
   })
   it('badges files by git state', async () => {
     await mount({ gitFiles: new Map([[`${ROOT}/a.md`, 'modified']]) })
@@ -339,5 +341,24 @@ describe('FileExplorer name errors', () => {
     fireEvent.submit(input.closest('form'))
     expect(await screen.findByText(/already exists/)).toBeTruthy()
     expect(screen.getByRole('textbox').value).toBe('a.md')
+  })
+})
+
+describe('FileExplorer initialExpanded and onExpandedChange', () => {
+  it('restores readable folders, drops unreadable ones, and does not emit empty on first render', async () => {
+    api.listFiles.mockImplementation(async (p) => {
+      const path = p || ROOT
+      if (!(path in tree)) throw new Error('Folder not found')
+      return { currentPath: path, items: tree[path] }
+    })
+    const onExpandedChange = vi.fn()
+    await mount({ initialExpanded: [`${ROOT}/src`, `${ROOT}/gone`], onExpandedChange })
+    await screen.findByText('main.js')
+    expect(onExpandedChange.mock.calls[0]?.[0]).not.toEqual([])
+    expect(onExpandedChange).toHaveBeenLastCalledWith([`${ROOT}/src`])
+    fireEvent.click(screen.getByText('docs/'))
+    await waitFor(() => expect(onExpandedChange).toHaveBeenLastCalledWith([`${ROOT}/src`, `${ROOT}/docs`]))
+    fireEvent.click(screen.getByText('src/'))
+    await waitFor(() => expect(onExpandedChange).toHaveBeenLastCalledWith([`${ROOT}/docs`]))
   })
 })

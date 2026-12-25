@@ -37,14 +37,6 @@ export const EXT_TO_LANG = { js:'JavaScript', jsx:'JSX', ts:'TypeScript', tsx:'T
 export const LANG_COLORS = Object.fromEntries(['JSX','JavaScript:js','TypeScript:ts','TSX','Rust','Python','CSS','HTML','JSON','TOML','Markdown','Shell','Other']
   .map(entry => { const [lang, key] = entry.split(':'); return [lang, `var(--lang-${key ?? lang.toLowerCase()})`] }))
 
-// ── Footer shortcut arrays ────────────────────────────────────────────────────
-export const SHORTCUTS_VIEWER_VIEW       = [['E','Edit'], ['Space','Scroll'], ['⌘F','Search'], ['⌘B','Sidebar'], ['Esc','Close']]
-export const SHORTCUTS_VIEWER_VIEW_DIRTY = [['E','Edit'], ['D','Diff'], ['Space','Scroll'], ['⌘F','Search'], ['⌘B','Sidebar'], ['Esc','Close']]
-export const SHORTCUTS_VIEWER_DIFF       = [['V','View'], ['Esc','Close']]
-export const SHORTCUTS_VIEWER_EDIT       = [['Tab','Indent'], ['⌥Z','Wrap'], ['⌘S','Save'], ['Esc','Exit edit']]
-export const SHORTCUTS_VIEWER_EDIT_MD    = [['Tab','Indent'], ['⌘P','Edit/Preview'], ['⌥Z','Wrap'], ['⌘S','Save'], ['Esc','Exit edit']]
-export const SHORTCUTS_EXPLORER          = [['↑↓','Navigate'], ['A','New'], ['R','Rename'], ['D','Delete'], ['C','Copy'], ['⌘R','Refresh'], ['⌘B','Sidebar'], ['Enter','Open']]
-
 // ── Git badges ────────────────────────────────────────────────────────────────
 // 5 states with distinct colors. Folder bubble-up priority: deleted > modified > renamed > added > untracked
 const GIT_BADGES = {

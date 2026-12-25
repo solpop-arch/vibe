@@ -12,7 +12,7 @@ export default function StatusBar({ context, path, lineCount, state, branch }) {
   return (
     <div style={{ height:'24px', flexShrink:0, display:'flex', alignItems:'center', justifyContent:'space-between', gap:'24px', padding:'0 16px', borderTop:'1px solid var(--border)', background:'var(--bg)', fontSize:'11px', fontFamily:FONT_UI, color:'var(--muted)', whiteSpace:'nowrap', userSelect:'none', WebkitUserSelect:'none' }}>
       <div style={{ display:'flex', gap:'14px', flexShrink:0 }}>
-        {(STATUS_KEYS[context] ?? []).map(id => (
+        {(STATUS_KEYS[context] ?? []).filter(id => !SHORTCUTS[id]?.pending).map(id => (
           <span key={id}><Key combo={SHORTCUTS[id].combo} />{SHORTCUTS[id].short}</span>
         ))}
       </div>

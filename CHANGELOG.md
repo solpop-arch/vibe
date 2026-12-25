@@ -4,6 +4,7 @@
 
 ### Added
 - Open files directly — `open -a vibe <file or folder>` on macOS and `vibe <file>` on first launch; a file outside the current project switches to the deepest registered project holding it (else its folder), after asking about unsaved tabs
+- Per-project memory — open tabs, the active tab and expanded folders are restored when returning to a project, and launching without a folder reopens the last project
 
 ### Changed
 - Deleting in the explorer asks first and moves to the Trash
@@ -15,8 +16,10 @@
 - Changed files can be walked with the arrow keys, and "+N more" opens the rest
 - Tabs with the same file name show their folder; the inline diff wraps long lines
 - Larger body text (15px) in documents; wide tables scroll on their own; smaller git status dots
+- Project switcher at the top of the sidebar (and in the tab row when the sidebar is hidden): press the project name or `⌘O` to search and switch projects, or `⌘⇧O` to add a folder; clicking `N changed` returns to the dashboard without closing open tabs
+- The bottom status bar is now read-only — it shows context shortcuts, git branch (when the sidebar is hidden), relative file path, line count and unsaved state, with no buttons
 - New default colors: Indigo, with a matching logo dot and app icon. The earlier rust accent stays selectable as "Rust"
-- The footer's Theme button picks light/dark and color in one menu (⌘⇧L still switches light/dark)
+- Pressing `?` opens shortcuts, light/dark and color selection, git badge legend and version in one panel (`⌘⇧L` still switches light/dark)
 - Easier-to-read muted text and clearer separation between links, changes and search matches
 
 ### Fixed

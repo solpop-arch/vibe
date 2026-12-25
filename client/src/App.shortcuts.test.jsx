@@ -3,13 +3,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, fireEvent, act, cleanup } from '@testing-library/react'
 
-const api = vi.hoisted(() => ({ setRoot: vi.fn(() => Promise.resolve()), listAllFiles: vi.fn(), closeWindow: vi.fn() }))
+const api = vi.hoisted(() => ({
+  setRoot: vi.fn(() => Promise.resolve()),
+  listAllFiles: vi.fn(),
+  closeWindow: vi.fn(),
+  pickFolder: vi.fn(() => Promise.resolve(null)),
+  openExternal: vi.fn(() => Promise.resolve()),
+}))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: vi.fn(), close: api.closeWindow, onCloseRequested: async () => () => {}, onFocusChanged: async () => () => {} }) }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0') }))
 vi.mock('./api', () => {
   const off = () => Promise.resolve(() => {})
   return {
     getRoot: () => Promise.resolve('/r'), setRoot: api.setRoot, listAllFiles: api.listAllFiles,
+    pickFolder: api.pickFolder, openExternal: api.openExternal,
     listFiles: () => Promise.resolve({ currentPath: '/r', items: [{ path: '/r/a.md', name: 'a.md', isDirectory: false }] }),
     readFile: () => Promise.resolve({ content: '# hello' }), getBacklinks: () => Promise.resolve([]),
     gitStatus: () => Promise.resolve({ isRepo: false }), getBrokenLinks: () => Promise.resolve([]),
@@ -59,7 +66,7 @@ describe('shortcut list', () => {
   // Wiring a new key into the app removes its `pending` mark and adds a press below.
   it('names the keys the app does not handle yet', () => {
     expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([
-      'projects', 'addFolder', 'quickOpen', 'changes', 'nextChange', 'prevChange',
+      'quickOpen', 'changes', 'nextChange', 'prevChange',
       'reopenTab', 'nextTab', 'prevTab', 'focusTree', 'fold', 'trash', 'preview',
     ])
   })
@@ -69,14 +76,20 @@ describe('the listed keys, pressed in the app', () => {
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/r', name: 'r' }, { path: '/s', name: 's' }]))
-    api.setRoot.mockClear(); api.closeWindow.mockClear()
+    api.setRoot.mockClear(); api.closeWindow.mockClear(); api.pickFolder.mockClear(); api.openExternal.mockClear()
     api.listAllFiles.mockReset().mockResolvedValue({ rootPath: '/r', files: [] })
     window.confirm = vi.fn(() => false)
   })
   const start = async () => { const utils = render(<App />); await settle(); return utils }
 
-  it('window keys: theme, sidebar, refresh, help, project number', async () => {
+  it('window keys: projects, add folder, theme, sidebar, refresh, help, project number', async () => {
     const utils = await start()
+    await press('projects')
+    expect(utils.getByRole('dialog', { name: 'Switch project' })).toBeTruthy()
+    await press('projects')
+    expect(utils.queryByRole('dialog', { name: 'Switch project' })).toBeNull()
+    await press('addFolder')
+    expect(api.pickFolder).toHaveBeenCalledTimes(1)
     await press('theme')
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
     const sidebar = utils.getByText('a.md').closest('[style*="visibility"]')
@@ -84,14 +97,15 @@ describe('the listed keys, pressed in the app', () => {
     await press('sidebar')
     const scans = api.listAllFiles.mock.calls.length
     await press('refresh'); expect(api.listAllFiles.mock.calls.length).toBeGreaterThan(scans)
-    await press('help'); expect(utils.getByText('Git badges')).toBeTruthy()
+    await press('help'); expect(utils.getByRole('dialog', { name: 'Shortcuts and appearance' })).toBeTruthy()
     await press('escape')
+    expect(utils.queryByRole('dialog', { name: 'Shortcuts and appearance' })).toBeNull()
     await press('projectN', 1)
     expect(api.setRoot).toHaveBeenCalledWith('/s')
   })
   it('tree, reading and editing keys, then closing the tab', async () => {
     const utils = await start()
-    const explorer = utils.getByText('Explorer').closest('[tabindex="0"]')
+    const explorer = utils.getByLabelText('Switch project: r').closest('[tabindex="0"]')
     act(() => explorer.focus())
     await press('copyPath')
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('/r/a.md')
@@ -113,32 +127,48 @@ describe('the listed keys, pressed in the app', () => {
 })
 
 describe('StatusBar and HelpPanel', () => {
-  it('the bar shows the keys of the situation and where you are, with nothing to press', () => {
+  it('the bar shows only active keys of the situation and where you are, with nothing to press', () => {
     const utils = render(<StatusBar context="view" path="docs/a.md" lineCount={117} branch="main" state="Unsaved" />)
-    expect(utils.container.textContent).toBe('EEdit⌘FSearch⌘POpen file?Shortcuts⎇ main · docs/a.md · 117 linesUnsaved')
+    expect(utils.container.textContent).toBe('EEdit⌘FSearch?Shortcuts⎇ main · docs/a.md · 117 linesUnsaved')
+    expect(utils.container.textContent).not.toContain('Open file')
     expect(utils.container.querySelector('button, a, [tabindex]')).toBeNull()
   })
   const help = (props) => render(<HelpPanel theme="light" palette="indigo" onTheme={() => {}} onPalette={() => {}} onClose={() => {}} version="1.2.0" {...props} />)
-  it('lists every shortcut once and picks brightness and color', () => {
+  it('lists every active shortcut once, hides pending ones, and picks brightness and color', () => {
     const onTheme = vi.fn(), onPalette = vi.fn()
     const utils = help({ onTheme, onPalette })
-    expect(utils.container.querySelectorAll('dd')).toHaveLength(Object.keys(SHORTCUTS).length)
+    const active = Object.values(SHORTCUTS).filter(s => !s.pending)
+    const pending = Object.values(SHORTCUTS).filter(s => s.pending)
+    expect(utils.container.querySelectorAll('dd')).toHaveLength(active.length)
+    for (const s of pending) expect(utils.container.textContent).not.toContain(s.label)
     fireEvent.click(utils.getByText('Dark')); fireEvent.click(utils.getByText('Rust'))
     fireEvent.keyDown(utils.getByRole('radio', { name: 'Light' }), { key: 'ArrowRight' })
     expect(onTheme.mock.calls).toEqual([['dark'], ['dark']])
     expect(onPalette).toHaveBeenCalledWith('rust')
   })
-  it('holds the focus, keeps keys from the app and closes on Esc, returning focus', () => {
+  it('opens the GitHub link through onOpenLink without navigating the page', () => {
+    const onOpenLink = vi.fn()
+    const utils = help({ onOpenLink })
+    const link = utils.getByText('GitHub ↗')
+    const clicked = fireEvent.click(link)
+    expect(clicked).toBe(false)
+    expect(onOpenLink).toHaveBeenCalledWith('https://github.com/solpop-arch/vibe')
+  })
+  it('holds the focus (including the scroll pane), keeps keys from the app and closes on Esc, returning focus', () => {
     const outside = document.body.appendChild(document.createElement('button'))
     outside.focus()
     const onClose = vi.fn(), heard = vi.fn()
     const utils = help({ onClose })
     window.addEventListener('keydown', heard)
-    expect(document.activeElement).toBe(utils.getByRole('dialog'))
+    const dialog = utils.getByRole('dialog')
+    expect(document.activeElement).toBe(dialog)
+    const visited = new Set()
     for (let i = 0; i < 12; i++) {
       fireEvent.keyDown(document.activeElement, { key: 'Tab' })
-      expect(utils.getByRole('dialog').contains(document.activeElement)).toBe(true)
+      visited.add(document.activeElement.tagName)
+      expect(dialog.contains(document.activeElement)).toBe(true)
     }
+    expect(visited.has('DIV')).toBe(true)
     fireEvent.keyDown(document.activeElement, { key: 'e' })
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(onClose).toHaveBeenCalled()

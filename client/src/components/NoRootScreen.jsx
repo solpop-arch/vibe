@@ -1,60 +1,9 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useMemo } from 'react'
 import ListPanel from './ListPanel'
 import { shortPath } from './ProjectSwitcher'
 import { removeProject, restoreProject, reorderProjects } from '../projectStore'
 import { nfc } from '../search'
-import { FONT_MONO, FONT_SERIF, FONT_UI } from '../constants'
-
-function ProjectDropdown({ projects, currentPath, onSelect }) {
-  const [open, setOpen] = useState(false)
-  const btnRef = useRef(null)
-  const menuRef = useRef(null)
-  useEffect(() => {
-    if (!open) return
-    const onDocClick = (e) => {
-      if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return
-      setOpen(false)
-    }
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); e.stopPropagation() } }
-    document.addEventListener('mousedown', onDocClick)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDocClick)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
-  const current = projects.find(p => p.path === currentPath)
-  if (!current) return null
-  return (
-    <div style={{ position:'relative' }}>
-      <button ref={btnRef} onClick={() => setOpen(o => !o)}
-        style={{ background:'var(--bg)', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'1px 8px', fontSize:'11px', fontFamily:FONT_SERIF, fontStyle:'italic', cursor:'pointer', outline:'none', maxWidth:'140px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
-        {current.name} ▾
-      </button>
-      {open && (
-        <div ref={menuRef}
-          style={{ position:'absolute', bottom:'calc(100% + 6px)', right:0, background:'var(--bg)', border:'1px solid var(--border)', borderRadius:'6px', padding:'4px 0', minWidth:'200px', boxShadow:'0 6px 20px var(--shadow)', zIndex:100 }}>
-          {projects.map((p, i) => {
-            const active = p.path === currentPath
-            return (
-              <div key={p.path}
-                onClick={() => { onSelect(p.path); setOpen(false) }}
-                onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'var(--surface-2)' }}
-                onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}
-                style={{ display:'flex', alignItems:'center', gap:'10px', padding:'6px 12px', cursor:'pointer',
-                         fontFamily:FONT_SERIF, fontStyle:'normal', fontSize:'13px',
-                         color: active ? 'var(--accent)' : 'var(--text)',
-                         background: active ? 'var(--accent-sub)' : 'transparent' }}>
-                <kbd style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--muted)', minWidth:'18px', fontStyle:'normal' }}>⌘{i+1}</kbd>
-                <span style={{ flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
+import { FONT_MONO, FONT_UI } from '../constants'
 
 function NoRootScreen({ projects, onOpen, onPick, onProjectsChange }) {
   const [removed, setRemoved] = useState(null)
@@ -97,5 +46,4 @@ function NoRootScreen({ projects, onOpen, onPick, onProjectsChange }) {
   )
 }
 
-export { ProjectDropdown }
 export default NoRootScreen

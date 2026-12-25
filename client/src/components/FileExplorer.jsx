@@ -2,10 +2,12 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import * as api from '../api'
 import ExplorerRow from './ExplorerRow'
 import ExplorerNameInput from './ExplorerNameInput'
+import { SidebarHeader } from './ProjectSwitcher'
 import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
-import { resolveKey, FONT_MONO, FONT_SERIF } from '../constants'
+import { resolveKey } from '../constants'
 
-const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
+const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
+  header, initialExpanded, onExpandedChange,
   // Ask about unsaved tabs before a path goes away; false means don't.
   onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError,
   // The dialog plugin makes window.confirm asynchronous.
@@ -76,6 +78,53 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
   }, [onAtRootChange])
 
   useEffect(() => { fetchRoot() }, [fetchRoot])
+
+  const onExpandedChangeRef = useRef(onExpandedChange)
+  onExpandedChangeRef.current = onExpandedChange
+  const readyToReportRef = useRef(false)
+  const isFirstExpandedRender = useRef(true)
+
+  // Restore remembered expanded folders on mount, dropping any that cannot be read.
+  useEffect(() => {
+    let cancelled = false
+    const initDirs = initialExpanded || []
+    if (initDirs.length === 0) return
+    ;(async () => {
+      const updates = {}
+      const valid = []
+      await Promise.all(initDirs.map(async (dirPath) => {
+        try {
+          const data = await api.listFiles(dirPath)
+          updates[dirPath] = data.items || []
+          valid.push(dirPath)
+        } catch (_) {}
+      }))
+      if (cancelled) return
+      if (Object.keys(updates).length > 0) {
+        setChildrenCache(prev => ({ ...prev, ...updates }))
+      }
+      readyToReportRef.current = true
+      setExpandedDirs(prev => {
+        const next = new Set([...valid, ...prev])
+        if (next.size === prev.size && [...next].every(d => prev.has(d))) {
+          if (valid.length < initDirs.length) onExpandedChangeRef.current?.([...prev])
+          return prev
+        }
+        return next
+      })
+    })()
+    return () => { cancelled = true }
+  }, []) // eslint-disable-line
+
+  useEffect(() => {
+    if (isFirstExpandedRender.current) {
+      isFirstExpandedRender.current = false
+      if (!initialExpanded?.length) readyToReportRef.current = true
+      return
+    }
+    if (!readyToReportRef.current) return
+    onExpandedChangeRef.current?.([...expandedDirs])
+  }, [expandedDirs]) // eslint-disable-line
 
   // Refresh on file changes
   useEffect(() => {
@@ -256,36 +305,18 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
   )
 
   return (
-    <div ref={innerRef} tabIndex={0} onFocus={onFocus} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--bg)' }}>
-      {/* Header — actions revealed on hover only */}
-      <div
-        className="explorer-header"
-        style={{ padding:'10px 16px 6px', fontSize:'10px', fontWeight:500, color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.08em', display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0 }}
-      >
-        <span>Explorer</span>
-        <div className="explorer-actions" style={{ display:'flex', gap:'14px' }}>
-          {[['New file (A)', 'file', 'new file'], ['New folder (Shift+A)', 'dir', 'new folder']].map(([title, type, label]) => (
-            <button key={type} title={title}
-              onClick={() => setNaming({ active:true, type, value:'', oldPath:'', parentPath: rootPathRef.current })}
-              onMouseEnter={e => { e.currentTarget.style.color='var(--text)' }}
-              onMouseLeave={e => { e.currentTarget.style.color='var(--muted)' }}
-              style={{ background:'none', border:'none', color:'var(--muted)', cursor:'pointer', padding:0, fontFamily:FONT_SERIF, fontStyle:'italic', fontSize:'13px', letterSpacing:'0', textTransform:'none', lineHeight:1, transition:'color 150ms' }}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Git status line — hidden entirely when not a repo */}
-      {gitInfo?.isRepo && (
-        <div style={{ padding:'0 16px 8px', fontSize:'11px', fontFamily:FONT_MONO, color:'var(--muted)', display:'flex', alignItems:'center', gap:'8px', flexShrink:0, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
-          <span style={{ color:'var(--text)' }} title="Current branch">⎇ {gitInfo.branch || '(detached)'}</span>
-          {gitInfo.dirtyCount > 0 ? (
-            <span style={{ color:'var(--accent)' }}>● {gitInfo.dirtyCount}</span>
-          ) : (
-            <span style={{ color:'var(--muted)' }}>clean</span>
-          )}
-        </div>
+    <div ref={innerRef} tabIndex={0} onFocus={onFocus} onBlur={onBlur} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--bg)' }}>
+      {header && (
+        <SidebarHeader
+          name={header.name}
+          open={header.open}
+          onToggle={header.onToggle}
+          branch={gitInfo?.isRepo ? (gitInfo.branch || '(detached)') : null}
+          changedCount={gitInfo?.isRepo ? (gitInfo.dirtyCount || 0) : 0}
+          onShowChanged={header.onShowChanged}
+          onNewFile={() => setNaming({ active:true, type:'file', value:'', oldPath:'', parentPath: rootPathRef.current })}
+          onHelp={header.onHelp}
+        />
       )}
 
       {/* Tree */}

@@ -5,19 +5,23 @@ import * as api from './api'
 import FileExplorer from './components/FileExplorer'
 import FileViewer from './components/FileViewer'
 import TabBar from './components/TabBar'
-import AppearanceMenu from './components/AppearanceMenu'
+import ProjectSwitcher, { CollapsedLead } from './components/ProjectSwitcher'
+import StatusBar from './components/StatusBar'
+import HelpPanel from './components/HelpPanel'
 import { loadPalette, PALETTE_KEY } from './palettes'
 import ProjectDashboard from './components/Dashboard'
-import NoRootScreen, { ProjectDropdown } from './components/NoRootScreen'
+import NoRootScreen from './components/NoRootScreen'
 import Modal, { PRIMARY_BUTTON, PLAIN_BUTTON } from './components/Modal'
 import {
-  resolveKey, formatReadError, FONT_MONO, FONT_SERIF, FONT_UI,
+  resolveKey, formatReadError, FONT_UI,
   DOC_EXTENSIONS, DOC_FOLDERS, EXT_TO_LANG, LANG_COLORS,
   RECENT_CHANGES_LIMIT, isHiddenFile, basenameOf, makeRecentEntry,
-  loadProjects, addProject,
-  SHORTCUTS_VIEWER_VIEW, SHORTCUTS_VIEWER_VIEW_DIRTY, SHORTCUTS_VIEWER_DIFF,
-  SHORTCUTS_VIEWER_EDIT, SHORTCUTS_VIEWER_EDIT_MD, SHORTCUTS_EXPLORER,
 } from './constants'
+import {
+  loadProjects, addProject, removeProject, restoreProject,
+  loadProjectState, saveProjectState, rememberProject, lastProject, previousProject,
+} from './projectStore'
+import { matchShortcut } from './shortcuts'
 import { needsConfirm, addFileTabs, failureText } from './openRequest'
 import {
   newTab, isTabDirty, startEdit, endEdit, reloaded, fromDisk, saved, toggled, saveConflict,
@@ -48,51 +52,7 @@ const missingText = (path, missing) => missing === 'folder'
   ? `${path} was deleted or moved and its folder is gone. Your edits are still here; copy them somewhere else.`
   : `${path} was deleted or moved. Save to create it again.`
 
-// ── About modal ───────────────────────────────────────────────────────────────
-function AboutModal({ onClose, onOpenLink }) {
-  const [version, setVersion] = useState('')
-  useEffect(() => { getVersion().then(setVersion) }, [])
-  return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'var(--scrim)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'12px', padding:'36px 40px', width:'320px', display:'flex', flexDirection:'column', gap:'16px', boxShadow:'0 16px 48px var(--shadow-strong)' }}>
-        <div>
-          <div className="vibe-logo" style={{ fontSize:'28px', fontWeight:400 }}>vibe<span className="vibe-logo-dot">.</span></div>
-          <div style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', marginTop:'4px' }}>{version ? `v${version}` : ''}</div>
-        </div>
-        <div style={{ fontSize:'13px', color:'var(--muted)', lineHeight:1.6 }}>
-          AI CLI와 함께 쓰는 문서 편집기.
-        </div>
-        <div style={{ height:'1px', background:'var(--border)' }} />
-        <div style={{ fontSize:'11px', color:'var(--muted)', lineHeight:2 }}>
-          <div style={{ fontWeight:500, marginBottom:'4px', textTransform:'uppercase', letterSpacing:'0.08em', fontSize:'10px' }}>Git badges</div>
-          <div style={{ display:'flex', flexDirection:'column', gap:'2px' }}>
-            {[['var(--success)','added'],['var(--git-untracked)','untracked'],['var(--warning)','modified'],['var(--error)','deleted'],['var(--git-renamed)','renamed']].map(([color, label]) => (
-              <div key={label} style={{ display:'flex', alignItems:'center', gap:'8px' }}>
-                <span style={{ fontFamily:FONT_MONO, fontSize:'12px', color, flexShrink:0 }}>●</span>
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{ height:'1px', background:'var(--border)' }} />
-        <div style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', lineHeight:1.8 }}>
-          Tauri v2 · Rust · React + Vite
-        </div>
-        <a href="https://github.com/solpop-arch/vibe"
-          onClick={e => { e.preventDefault(); onOpenLink(e.currentTarget.href) }}
-          style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--link)', textDecoration:'none' }}>
-          github.com/solpop-arch/vibe ↗
-        </a>
-        <button onClick={onClose}
-          onMouseEnter={e => { e.currentTarget.style.background='var(--surface-2)' }}
-          onMouseLeave={e => { e.currentTarget.style.background='none' }}
-          style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'6px', padding:'6px', fontSize:'12px', cursor:'pointer', transition:'background 150ms', marginTop:'4px' }}>
-          Close
-        </button>
-      </div>
-    </div>
-  )
-}
+const folderErrorText = (path) => `Couldn't open ${basenameOf(path) || path}: folder not found`
 
 // ── App ───────────────────────────────────────────────────────────────────────
 function App() {
@@ -121,6 +81,9 @@ function App() {
   const dialogRef          = useRef(null)
   const diskRef            = useRef(null)
   if (!diskRef.current) diskRef.current = createPathQueue()
+  const writesRef          = useRef(new Set())   // in-flight disk writes to finish before setRoot
+  const tabsOwnerRef       = useRef(null)        // rootPath whose tabs are live and ready to persist
+  const explorerFocusedRef = useRef(false)
   const seenRef            = useRef(new Map())   // path → content last read or written
   const savedPathsRef      = useRef(new Set())   // files whose latest change is ours
 
@@ -132,6 +95,7 @@ function App() {
   const [pendingAction, setPendingAction]       = useState(null)
   const [questions, setQuestions]               = useState([])
   const [activeFocus, setActiveFocus]           = useState('explorer')
+  const [explorerFocused, setExplorerFocused]   = useState(false)
   const [sidebarVisible, setSidebarVisible]     = useState(true)
   const [sidebarWidth, setSidebarWidth]         = useState(() => loadSidebarWidth())
   const [isResizing, setIsResizing]             = useState(false)
@@ -139,7 +103,9 @@ function App() {
   const [refreshKey, setRefreshKey]             = useState(0)
   const [theme, setTheme]                       = useState(() => localStorage.getItem('vibe-theme') || 'light')
   const [palette, setPalette]                   = useState(loadPalette)
-  const [aboutOpen, setAboutOpen]               = useState(false)
+  const [helpOpen, setHelpOpen]                 = useState(false)
+  const [switcherOpen, setSwitcherOpen]         = useState(false)
+  const [appVersion, setAppVersion]             = useState('')
   const [rootPath, setRootPath]                 = useState('')
   const [changedFiles, setChangedFiles]         = useState(new Set())
   const [recentChanges, setRecentChanges]       = useState([])
@@ -203,6 +169,8 @@ function App() {
     return arr
   }, [])
 
+  useEffect(() => { getVersion().then(setAppVersion).catch(() => {}) }, [])
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : '')
     localStorage.setItem('vibe-theme', theme)
@@ -262,10 +230,18 @@ function App() {
   selectedFileRef.current     = selectedFile
   rootPathRef.current         = rootPath
   activeFocusRef.current      = activeFocus
+  explorerFocusedRef.current  = explorerFocused
 
   const isDirty = isEditing && editContent !== fileContent
 
   const makeTabId = () => `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+  const trackWrite = (promise) => {
+    const settled = promise.then(() => {}, () => {})
+    writesRef.current.add(settled)
+    settled.then(() => writesRef.current.delete(settled))
+    return promise
+  }
 
   const readDisk = useCallback((path) => api.readFile(path).then(
     d => ({ content: d.content || '' }),
@@ -276,11 +252,15 @@ function App() {
     },
   ), [])
 
-  const syncTab = useCallback((id, path, apply = fromDisk) => diskRef.current.run(path, async () => {
-    const disk = await readDisk(path)
-    if (disk.error == null) seenRef.current.set(path, disk.content)
-    patchTab(id, path, t => apply(t, disk))
-  }), [readDisk, patchTab])
+  const syncTab = useCallback((id, path, apply = fromDisk) => {
+    const project = projectRef.current
+    return diskRef.current.run(path, async () => {
+      const disk = await readDisk(path)
+      if (project !== projectRef.current) return
+      if (disk.error == null) seenRef.current.set(path, disk.content)
+      patchTab(id, path, t => apply(t, disk))
+    })
+  }, [readDisk, patchTab])
 
   // Replace a tab's file. navStrategy: {type:'append'} | {type:'history', newIndex} | {type:'reset'}
   const replaceTabFile = useCallback((id, file, navStrategy) => {
@@ -428,7 +408,7 @@ function App() {
   const saveTab = (id) => {
     const path = findTab(id)?.file.path
     if (!path) return Promise.resolve(true)
-    return diskRef.current.run(path, async () => {
+    return trackWrite(diskRef.current.run(path, async () => {
       // Reading and asking take time: the tab may show another file by then,
       // or its edits may have been discarded.
       const editing = () => { const t = findTab(id); return t && t.file.path === path && t.isEditing ? t : null }
@@ -452,7 +432,7 @@ function App() {
       if (!await writeDisk(path, text, !!disk.missing)) return false
       patchTab(id, path, t => saved(t, text))
       return true
-    })
+    }))
   }
   const saveFile = () => saveTab(activeIdRef.current)
 
@@ -462,7 +442,7 @@ function App() {
     const id = activeIdRef.current
     const path = findTab(id)?.file.path
     if (!path) return
-    diskRef.current.run(path, async () => {
+    trackWrite(diskRef.current.run(path, async () => {
       const tab = findTab(id)
       if (!tab || tab.file.path !== path || tab.loading || tab.error || tab.isEditing) return
       const text = line ? toggleTaskAtLine(tab.content, line) : nextContent
@@ -474,7 +454,7 @@ function App() {
         return
       }
       if (await writeDisk(path, text)) patchTab(id, path, t => toggled(t, text))
-    })
+    }))
   }
 
   const reloadTab = (id) => {
@@ -528,10 +508,67 @@ function App() {
   }, [activate, commitTabs, handleFocusChange])
   const closeTab = useCallback((id) => dropTabs(t => t.id === id), [dropTabs])
 
-  const switchProject = useCallback(async (path) => {
-    await diskRef.current.idle()
-    projectRef.current++
-    await api.setRoot(path)
+  const restoreProjectTabs = useCallback(async (path, project) => {
+    const savedState = loadProjectState(path)
+    if (savedState.tabs.length === 0) {
+      if (project === projectRef.current) tabsOwnerRef.current = path
+      return
+    }
+    const results = await Promise.all(savedState.tabs.map(filePath =>
+      diskRef.current.run(filePath, async () => {
+        const disk = await readDisk(filePath)
+        if (project === projectRef.current && disk.error == null) {
+          seenRef.current.set(filePath, disk.content)
+        }
+        return { filePath, disk }
+      })
+    ))
+    if (project !== projectRef.current) return
+
+    const surviving = results.filter(r => !r.disk.missing)
+    let survivingBeforeActive = 0
+    for (const r of results) {
+      if (r.filePath === savedState.active) break
+      if (!r.disk.missing) survivingBeforeActive++
+    }
+
+    const current = tabsRef.current
+    const restoredPaths = new Set()
+    const restoredTabs = surviving.map(({ filePath, disk }) => {
+      restoredPaths.add(filePath)
+      const existing = current.find(t => t.file.path === filePath)
+      if (existing) return fromDisk(existing, disk)
+      const tab = fromDisk(newTab(makeTabId(), { path: filePath, name: basenameOf(filePath) }), disk)
+      navScrollsByTabRef.current.set(tab.id, [])
+      return tab
+    })
+    const laterTabs = current.filter(t => !restoredPaths.has(t.file.path))
+    const nextTabs = [...restoredTabs, ...laterTabs]
+
+    let nextActiveId = activeIdRef.current
+    if (!nextActiveId || !nextTabs.some(t => t.id === nextActiveId)) {
+      const exact = restoredTabs.find(t => t.file.path === savedState.active)
+      const fallback = restoredTabs.length > 0
+        ? restoredTabs[Math.min(survivingBeforeActive, restoredTabs.length - 1)]
+        : (laterTabs[0] ?? null)
+      nextActiveId = (exact ?? fallback)?.id ?? null
+    }
+
+    tabsOwnerRef.current = path
+    commitTabs(() => nextTabs)
+    activate(nextActiveId)
+    if (nextActiveId && !explorerFocusedRef.current) setActiveFocus('viewer')
+    const finalActivePath = nextTabs.find(t => t.id === nextActiveId)?.file.path ?? null
+    if (finalActivePath) {
+      setChangedFiles(prev => { if (!prev.has(finalActivePath)) return prev; const n = new Set(prev); n.delete(finalActivePath); return n })
+    }
+    saveProjectState(path, { tabs: nextTabs.map(t => t.file.path), active: finalActivePath })
+  }, [activate, commitTabs, readDisk])
+
+  const enterProject = useCallback((path) => {
+    const sameRoot = path === rootPathRef.current
+    const project = ++projectRef.current
+    tabsOwnerRef.current = null
     ownChangesRef.current = []
     commitTabs(() => []); activate(null)
     navScrollsByTabRef.current = new Map()
@@ -540,25 +577,45 @@ function App() {
     setDashboardData(null)
     setBrokenLinks([]); setOrphanDocs([]); setGraphData(null)
     setGitInfo({ isRepo: false, branch: null, filesByAbs: new Map(), dirtyCount: 0 })
+    setExplorerFocused(false)
+    setActiveFocus('explorer')
     setRootPath(path)
     getCurrentWindow().setTitle(`vibe. — ${basenameOf(path)}`)
     const list = addProject(path)
+    rememberProject(path)
     setProjects(list)
-    setRefreshKey(k => k + 1)
+    if (sameRoot) setRefreshKey(k => k + 1)
     setRootReady(true)
-  }, [activate, commitTabs])
+    restoreProjectTabs(path, project)
+  }, [activate, commitTabs, restoreProjectTabs])
+
+  const switchProject = useCallback(async (path) => {
+    while (writesRef.current.size) await Promise.all([...writesRef.current])
+    await api.setRoot(path)
+    setSwitcherOpen(false)
+    enterProject(path)
+  }, [enterProject])
+
+  useEffect(() => {
+    if (!rootPath || tabsOwnerRef.current !== rootPath) return
+    const activePath = tabs.find(t => t.id === activeId)?.file.path ?? null
+    saveProjectState(rootPath, { tabs: tabs.map(t => t.file.path), active: activePath })
+  }, [rootPath, tabs, activeId])
 
   // ── Anything that would drop unsaved text goes through guard ──────────────
   // `matches` picks the tabs at risk; proceed(discard) runs once they are safe.
   const guard = (matches, proceed, options = {}) => {
     // One at a time: a request made while another is being decided waits.
     if (blocked()) {
-      queuedRef.current.push({ kind: options.kind, run: () => guard(matches, proceed, options) })
+      queuedRef.current.push({ kind: options.kind, run: () => guard(matches, proceed, { ...options, background: true }) })
       return
     }
-    const { cancel, kind } = options
-    if (!tabsRef.current.some(t => matches(t) && isTabDirty(t))) return proceed(false)
-    showDialog({ matches, proceed, cancel, kind })
+    const { cancel, kind, onError, background } = options
+    if (!tabsRef.current.some(t => matches(t) && isTabDirty(t))) {
+      const res = proceed(false)
+      return background && onError ? Promise.resolve(res).catch(onError) : res
+    }
+    showDialog({ matches, proceed, cancel, kind, onError })
   }
   const anyTab = () => true
   const isTab = (id) => (t) => t.id === id
@@ -599,16 +656,18 @@ function App() {
         if (tabsRef.current.some(t => action.matches(t) && isTabDirty(t))) { showDialog(action); return }
       }
       await action.proceed(!save)
+    } catch (e) {
+      if (action.onError) action.onError(e)
+      else console.error(e)
     } finally {
       leaveBusyRef.current = false
       afterDialog()
     }
   }
 
-  const requestSwitch = (path) => guard(anyTab, async () => {
-    try { await switchProject(path) }
-    catch (e) { notify(`Couldn't open folder ${path} (${e})`) }
-  })
+  const notifyFolderError = useCallback((path) => notify(folderErrorText(path)), [notify])
+  const requestSwitch = (path) => guard(anyTab, () => switchProject(path), { onError: () => notifyFolderError(path) })
+  const requestSwitchHandled = (path) => Promise.resolve(requestSwitch(path)).catch(() => notifyFolderError(path))
   const requestQuit = () => guard(anyTab, () => getCurrentWindow().destroy(), { kind: 'quit' })
   const onCloseRequested = (event) => {
     if (blocked()) {
@@ -662,7 +721,7 @@ function App() {
     plan.failed.map(failureText).forEach(notify)
     if (plan.project) {
       try { await switchProject(plan.project) }
-      catch (e) { notify(`Couldn't open folder ${plan.project} (${e})`); return }
+      catch { notifyFolderError(plan.project); return }
     }
     if (!plan.files.length) return
     const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, plan.files, (file) => newTab(makeTabId(), file))
@@ -764,11 +823,15 @@ function App() {
     })
   }
   const closeViewer            = () => handleCloseTab(activeIdRef.current)
-  const focusExplorer          = useCallback(() => setActiveFocus('explorer'), [])
-  const focusViewer            = useCallback(() => setActiveFocus('viewer'), [])
+  const focusExplorer          = useCallback(() => { setActiveFocus('explorer'); setExplorerFocused(true) }, [])
+  const blurExplorer           = useCallback((e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setExplorerFocused(false)
+  }, [])
+  const focusViewer            = useCallback(() => { setActiveFocus('viewer'); setExplorerFocused(false) }, [])
 
   const handleEscapeKey = () => {
-    if (aboutOpen) { setAboutOpen(false); return }
+    if (helpOpen) { setHelpOpen(false); return }
+    if (switcherOpen) { setSwitcherOpen(false); return }
     if (closeSearchRef.current?.()) return
     const tab = findTab(activeIdRef.current)
     if (tab?.isEditing) { exitEditMode(); return }
@@ -814,11 +877,22 @@ function App() {
   handleViewerKeyRef.current = handleViewerKey
 
   useEffect(() => {
-    api.getRoot().then(r => {
-      if (r) { const list = addProject(r); setProjects(list); getCurrentWindow().setTitle(`vibe. — ${basenameOf(r)}`) }
-      setRootReady(!!r); setRootPath(r || '')
-    }).catch(() => setRootReady(false)).finally(() => setRootChecked(true))
-  }, [])
+    let cancelled = false
+    const init = async () => {
+      try {
+        const r = await api.getRoot()
+        if (cancelled) return
+        if (r) { enterProject(r); return }
+      } catch {}
+      const last = lastProject()
+      if (last && !cancelled) {
+        try { await switchProject(last); return } catch {}
+      }
+      if (!cancelled) { setRootReady(false); setRootPath('') }
+    }
+    init().finally(() => { if (!cancelled) setRootChecked(true) })
+    return () => { cancelled = true }
+  }, []) // eslint-disable-line
 
   // Open requests wait until the initial root is known, so it can't overwrite
   // the project they pick. Listen first, then drain what arrived earlier.
@@ -901,19 +975,23 @@ function App() {
 
   // Read a file again and bring its tabs up to date. For files we have read or
   // saved, it is someone else's change only if the disk holds something different.
-  const compareWithDisk = (path) => diskRef.current.run(path, async () => {
-    const disk = await readDisk(path)
-    const open = tabsRef.current.filter(t => t.file.path === path)
-    const known = disk.error == null
-      ? seenRef.current.get(path) === disk.content
-      : open.length > 0 && open.every(t => t.error === disk.error || (disk.missing && t.missing === disk.missing))
-    if (!known && !isOwnChange(path, disk)) {
-      if (disk.error == null) seenRef.current.set(path, disk.content)
-      savedPathsRef.current.delete(path)
-      markChanged(path)
-    }
-    open.forEach(t => patchTab(t.id, path, tab => fromDisk(tab, disk)))
-  })
+  const compareWithDisk = (path) => {
+    const project = projectRef.current
+    return diskRef.current.run(path, async () => {
+      const disk = await readDisk(path)
+      if (project !== projectRef.current) return
+      const open = tabsRef.current.filter(t => t.file.path === path)
+      const known = disk.error == null
+        ? seenRef.current.get(path) === disk.content
+        : open.length > 0 && open.every(t => t.error === disk.error || (disk.missing && t.missing === disk.missing))
+      if (!known && !isOwnChange(path, disk)) {
+        if (disk.error == null) seenRef.current.set(path, disk.content)
+        savedPathsRef.current.delete(path)
+        markChanged(path)
+      }
+      open.forEach(t => patchTab(t.id, path, tab => fromDisk(tab, disk)))
+    })
+  }
 
   // A notification only says "look again". A folder's also covers what is open in it.
   const checkChangedPath = (path) => {
@@ -955,17 +1033,35 @@ function App() {
   const handleKey = (e) => {
     const key = resolveKey(e.key)
     const mod = e.metaKey || e.ctrlKey
-    if (mod && key === 'b') { e.preventDefault(); toggleSidebar() }
-    else if (mod && e.shiftKey && key === 'l') { e.preventDefault(); setTheme(t => t === 'dark' ? 'light' : 'dark') }
-    else if (mod && key >= '1' && key <= '9') {
-      const idx = parseInt(key) - 1
-      if (idx < projects.length && projects[idx].path !== rootPath) { e.preventDefault(); requestSwitch(projects[idx].path) }
+    if (matchShortcut(e, 'addFolder')) {
+      e.preventDefault()
+      setSwitcherOpen(false)
+      handlePickFolder()
+    }
+    else if (matchShortcut(e, 'projects')) {
+      if (!rootReady) return
+      e.preventDefault()
+      setHelpOpen(false)
+      setSwitcherOpen(o => !o)
+    }
+    else if (matchShortcut(e, 'sidebar')) { e.preventDefault(); toggleSidebar() }
+    else if (matchShortcut(e, 'theme')) { e.preventDefault(); setTheme(t => t === 'dark' ? 'light' : 'dark') }
+    else if (matchShortcut(e, 'projectN')) {
+      const idx = parseInt(key, 10) - 1
+      if (idx < projects.length) {
+        if (switcherOpen) { e.preventDefault(); setSwitcherOpen(false) }
+        if (projects[idx].path !== rootPath) { e.preventDefault(); requestSwitchHandled(projects[idx].path) }
+      }
     }
     else if (mod && key === 's') {
       // The editor's text area saves by itself; this covers preview and the rest.
       if (!e.defaultPrevented) { e.preventDefault(); saveFile() }
     }
-    else if (e.key === '?' && !e.target?.matches?.('input,textarea,[contenteditable]')) { e.preventDefault(); setAboutOpen(a => !a) }
+    else if (matchShortcut(e, 'help') && rootReady && !e.target?.matches?.('input,textarea,[contenteditable]')) {
+      e.preventDefault()
+      setSwitcherOpen(false)
+      setHelpOpen(h => !h)
+    }
     else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
     else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
     else if (mod && key === 'f' && activeFocusRef.current === 'viewer' && selectedFileRef.current && !findTab(activeIdRef.current)?.isEditing) { e.preventDefault(); openSearchRef.current?.() }
@@ -999,19 +1095,59 @@ function App() {
   const isMd = selectedFile?.name.split('.').pop() === 'md'
   const gitDirty = !!(selectedFile && gitInfo.filesByAbs.has(selectedFile.path))
 
-  const footerShortcuts = useMemo(() => {
-    if (activeFocus === 'viewer') {
-      if (isEditing) return isMd ? SHORTCUTS_VIEWER_EDIT_MD : SHORTCUTS_VIEWER_EDIT
-      if (diffMode) return SHORTCUTS_VIEWER_DIFF
-      return gitDirty ? SHORTCUTS_VIEWER_VIEW_DIRTY : SHORTCUTS_VIEWER_VIEW
-    }
-    return SHORTCUTS_EXPLORER
-  }, [activeFocus, isEditing, isMd, diffMode, gitDirty, selectedFile])
-
   const handlePickFolder = async () => {
     const path = await api.pickFolder()
-    if (path) await requestSwitch(path)
+    if (path) await requestSwitchHandled(path)
   }
+
+  const projectName = projects.find(p => p.path === rootPath)?.name || basenameOf(rootPath) || 'project'
+  const switcherPrevPath = useMemo(() => switcherOpen ? previousProject() : null, [switcherOpen])
+  const initialExpanded = useMemo(() => rootPath ? loadProjectState(rootPath).expanded : [], [rootPath])
+  const handleExpandedChange = useCallback((expanded) => {
+    if (rootPath) saveProjectState(rootPath, { expanded })
+  }, [rootPath])
+  const showChanged = useCallback(() => {
+    activate(null)
+    setExplorerFocused(false)
+    if (document.activeElement instanceof HTMLElement && explorerRef.current?.contains(document.activeElement)) {
+      document.activeElement.blur()
+    }
+  }, [activate])
+  const toggleSwitcher = useCallback(() => {
+    setHelpOpen(false)
+    setSwitcherOpen(o => !o)
+  }, [])
+  const openHelp = useCallback(() => {
+    setSwitcherOpen(false)
+    setHelpOpen(true)
+  }, [])
+  const explorerHeader = useMemo(() => ({
+    name: projectName,
+    open: switcherOpen,
+    onToggle: toggleSwitcher,
+    onShowChanged: showChanged,
+    onHelp: openHelp,
+  }), [projectName, switcherOpen, toggleSwitcher, showChanged, openHelp])
+
+  const statusContext = !selectedFile
+    ? (explorerFocused ? 'explorer' : 'dashboard')
+    : isEditing ? (isMd ? 'editMd' : 'edit')
+    : diffMode ? 'diff'
+    : explorerFocused ? 'explorer'
+    : gitDirty ? 'viewDirty' : 'view'
+  const relativePath = selectedFile?.path
+    ? (rootPath && selectedFile.path.startsWith(rootPath + '/') ? selectedFile.path.slice(rootPath.length + 1) : selectedFile.path)
+    : null
+  const shownText = !active || active.error != null || (active.loading && !isEditing)
+    ? null
+    : (isEditing ? editContent : fileContent)
+  const lineCount = useMemo(() => {
+    if (shownText == null) return null
+    let n = 1
+    for (let i = 0; i < shownText.length; i++) if (shownText[i] === '\n') n++
+    return n
+  }, [shownText])
+  const statusBranch = !sidebarVisible && gitInfo.isRepo ? (gitInfo.branch || '(detached)') : null
 
   const noticeBox = notices.length > 0 && (
     <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
@@ -1032,7 +1168,31 @@ function App() {
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
-      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} onOpenLink={url => api.openExternal(url).catch(e => notify(`Couldn't open ${url} (${e})`))} />}
+      {switcherOpen && (
+        <ProjectSwitcher
+          projects={projects}
+          currentPath={rootPath}
+          previousPath={switcherPrevPath}
+          collapsed={!sidebarVisible}
+          onSwitch={requestSwitch}
+          onAddFolder={handlePickFolder}
+          onRemove={p => { const r = removeProject(p); setProjects(r.projects); return r.removed }}
+          onUndo={t => setProjects(restoreProject(t))}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      )}
+
+      {helpOpen && (
+        <HelpPanel
+          theme={theme}
+          palette={palette}
+          onTheme={setTheme}
+          onPalette={setPalette}
+          version={appVersion}
+          onClose={() => setHelpOpen(false)}
+          onOpenLink={url => api.openExternal(url).catch(e => notify(`Couldn't open ${url} (${e})`))}
+        />
+      )}
       {noticeBox}
 
       {pendingAction && (
@@ -1051,14 +1211,14 @@ function App() {
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
         </div>
 
         {sidebarVisible && (
           <div
             onMouseDown={startSidebarResize}
             onDoubleClick={resetSidebarWidth}
-            title="드래그하여 너비 조절 · 더블클릭 시 기본값"
+            title="Drag to resize · double-click to reset"
             onMouseEnter={e => { if (!isResizing) e.currentTarget.style.background = 'var(--border)' }}
             onMouseLeave={e => { if (!isResizing) e.currentTarget.style.background = 'transparent' }}
             style={{
@@ -1072,9 +1232,21 @@ function App() {
         )}
 
         <div style={{ display:'flex', flexDirection:'column', flex:1, overflow:'hidden', background:'var(--surface)' }}>
-          {tabs.length > 0 && (
-            <TabBar tabs={tabs} activeId={activeId} onSelect={switchToTab} onClose={handleCloseTab} />
-          )}
+          <TabBar
+            tabs={tabs}
+            activeId={activeId}
+            onSelect={switchToTab}
+            onClose={handleCloseTab}
+            changedPaths={changedFiles}
+            leading={!sidebarVisible ? (
+              <CollapsedLead
+                name={projectName}
+                open={switcherOpen}
+                onToggle={toggleSwitcher}
+                onExpand={() => setSidebarVisible(true)}
+              />
+            ) : null}
+          />
           {selectedFile ? (
             <div style={{ flex:1, minWidth:'40%', overflow:'hidden' }}>
               <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={active.error ?? fileContent} readOnly={!!(active.error || active.loading)} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
@@ -1087,40 +1259,13 @@ function App() {
         </div>
       </div>
 
-      {/* Footer */}
-      <div style={{ height:'22px', background:'var(--bg)', borderTop:'1px solid var(--border)', display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0 16px', flexShrink:0 }}>
-        <div style={{ display:'flex', gap:'14px', overflow:'hidden' }}>
-          {footerShortcuts.map(([key, desc]) => {
-            const m = key.match(/^([\u2318\u2325\u2303\u21e7]+)(.*)$/)
-            return (
-              <span key={key} style={{ display:'flex', alignItems:'center', gap:'3px', fontSize:'10.5px', color:'var(--muted)', whiteSpace:'nowrap' }}>
-                <kbd style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--text)', fontStyle:'normal', display:'inline-flex', alignItems:'baseline' }}>
-                  {m ? (<>
-                    <span style={{ fontFamily:FONT_UI, fontSize:'11px', marginRight: m[2] ? '2px' : 0 }}>{m[1]}</span>
-                    {m[2]}
-                  </>) : key}
-                </kbd> {desc}
-              </span>
-            )
-          })}
-        </div>
-        <div style={{ display:'flex', alignItems:'center', gap:'8px', flexShrink:0 }}>
-          {projects.length > 1 && (
-            <ProjectDropdown projects={projects} currentPath={rootPath} onSelect={requestSwitch} />
-          )}
-          <button onClick={handlePickFolder} title="Add project"
-            onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}
-            onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.color='var(--muted)' }}
-            style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'1px 6px', fontSize:'11px', cursor:'pointer', transition:'all 150ms' }}>+</button>
-          <AppearanceMenu theme={theme} palette={palette} onTheme={setTheme} onPalette={setPalette} />
-          <button onClick={() => setAboutOpen(true)}
-            onMouseEnter={e => { e.currentTarget.style.color='var(--text)' }}
-            onMouseLeave={e => { e.currentTarget.style.color='var(--muted)' }}
-            style={{ background:'none', border:'none', color:'var(--muted)', padding:'1px 4px', fontSize:'12px', cursor:'pointer', transition:'color 150ms' }}>
-            ?
-          </button>
-        </div>
-      </div>
+      <StatusBar
+        context={statusContext}
+        path={relativePath}
+        lineCount={lineCount}
+        state={active && isTabDirty(active) ? 'Unsaved' : null}
+        branch={statusBranch}
+      />
     </div>
   )
 }

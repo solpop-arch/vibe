@@ -11,6 +11,7 @@ const PLAIN = { background:'none', border:'none', cursor:'pointer', fontFamily:F
 const groups = () => {
   const by = new Map()
   for (const [id, s] of Object.entries(SHORTCUTS)) {
+    if (s.pending) continue
     if (!by.has(s.group)) by.set(s.group, [])
     by.get(s.group).push({ id, ...s })
   }
@@ -45,7 +46,7 @@ function Choice({ name, options, value, onChange }) {
   )
 }
 
-export default function HelpPanel({ theme, palette, onTheme, onPalette, version, onClose }) {
+export default function HelpPanel({ theme, palette, onTheme, onPalette, version, onClose, onOpenLink }) {
   const boxRef = useRef(null)
   const [openedFrom] = useState(() => document.activeElement)
 
@@ -60,7 +61,7 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
     e.stopPropagation()
     if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); onClose() }
     else if (e.key === 'Tab') {
-      const stops = [...boxRef.current.querySelectorAll('button:not([tabindex="-1"]), a[href]')]
+      const stops = [...boxRef.current.querySelectorAll('button:not([tabindex="-1"]), a[href], [tabindex="0"]')]
       const at = stops.indexOf(document.activeElement)
       e.preventDefault()
       stops[at < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus()
@@ -79,7 +80,7 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
           </div>
           <button onClick={onClose} aria-label="Close" title="Close (Esc)" style={{ ...PLAIN, width:'24px', height:'24px', color:'var(--muted)', fontSize:'16px' }}>×</button>
         </div>
-        <div style={{ overflowY:'auto', padding:'16px 24px', columns:'2 280px', columnGap:'32px' }}>
+        <div tabIndex={0} style={{ overflowY:'auto', padding:'16px 24px', columns:'2 280px', columnGap:'32px' }}>
           {groups().map(([group, list]) => (
             <section key={group} aria-label={group} style={{ breakInside:'avoid', marginBottom:'16px' }}>
               <div style={HEADING}>{group}</div>
@@ -100,7 +101,9 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
           ))}
           <span style={{ flex:1 }} />
           <span style={{ fontFamily:FONT_MONO }}>vibe{version ? ` v${version}` : ''}</span>
-          <a href="https://github.com/solpop-arch/vibe" target="_blank" rel="noreferrer" style={{ color:'var(--link)', textDecoration:'none', fontFamily:FONT_MONO, minHeight:'24px', display:'inline-flex', alignItems:'center' }}>GitHub ↗</a>
+          <a href="https://github.com/solpop-arch/vibe"
+            onClick={e => { e.preventDefault(); onOpenLink?.(e.currentTarget.href) }}
+            style={{ color:'var(--link)', textDecoration:'none', fontFamily:FONT_MONO, minHeight:'24px', display:'inline-flex', alignItems:'center' }}>GitHub ↗</a>
         </div>
       </div>
     </div>

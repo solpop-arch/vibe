@@ -95,7 +95,7 @@ export default function ListPanel({
     if (mod) {
       if (e.key === 'Backspace') {
         e.stopPropagation()
-        if (onRemove && selected) { e.preventDefault(); remove(selected) }
+        if (!query && onRemove && selected) { e.preventDefault(); remove(selected) }
       } else if (e.key.toLowerCase() === 'z' && notice && !query) {
         e.preventDefault(); e.stopPropagation(); notice.onAction()
       }
@@ -143,7 +143,7 @@ export default function ListPanel({
 
   return (
     <div ref={rootRef} role="dialog" aria-label={label} onKeyDown={onKeyDown}
-      onBlur={e => { if (onClose && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onClose() }}
+      onBlur={e => { if (onClose && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && !e.relatedTarget.closest?.('[data-list-trigger]')) onClose() }}
       style={{ display:'flex', flexDirection:'column', overflow:'hidden', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'10px', boxShadow:'0 12px 32px var(--shadow)', fontFamily:FONT_UI, zIndex:200, ...style }}>
       <input ref={inputRef} value={query} placeholder={placeholder} aria-label={placeholder}
         role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls={`${id}-list`}

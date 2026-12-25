@@ -66,11 +66,11 @@ beforeEach(() => {
 })
 
 describe('FileViewer header', () => {
-  it('shows file name, language badge and line count', () => {
+  it('shows file name and language badge without a line count', () => {
     setup()
     expect(screen.getByText('a.js')).toBeTruthy()
     expect(screen.getByText('js')).toBeTruthy()
-    expect(screen.getByText('4 lines')).toBeTruthy()
+    expect(screen.queryByText(/lines$/)).toBeNull()
   })
   it('marks dirty files with an asterisk', () => {
     setup({ isDirty: true })
@@ -137,7 +137,6 @@ describe('FileViewer edit pane', () => {
     const { container } = edit()
     expect(screen.getByRole('textbox').value).toBe('ab\ncd')
     expect([...container.querySelectorAll('.edit-line')].map(l => l.textContent)).toEqual(['ab', 'cd'])
-    expect(screen.getByText('2 lines')).toBeTruthy()
   })
   it('typing forwards to onEditContentChange', () => {
     const { props } = edit()

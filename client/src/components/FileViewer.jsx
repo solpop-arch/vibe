@@ -265,12 +265,6 @@ const FileViewer = ({
   const isCodeView      = !!selectedFile && !isMd && !showEditPane && !showPreviewPane && !showDiff
   const canSearch       = !!selectedFile && !showEditPane && !showPreviewPane && !showDiff
   const isFlexLayout    = showEditPane || isCodeView || showDiff
-  const activeContent   = isEditing ? editContent : content
-  const lineCount       = useMemo(() => {
-    let n = 1
-    for (let i = 0; i < activeContent.length; i++) if (activeContent[i] === '\n') n++
-    return n
-  }, [activeContent])
   const syntaxStyle     = isDark ? vscDarkPlus : oneLight
 
   // Large files skip syntax highlighting — prism's whole-content tokenization would block the UI.
@@ -306,7 +300,7 @@ const FileViewer = ({
         diffMode={diffMode} diffSideBySide={diffSideBySide} onToggleSideBySide={toggleSideBySide}
         gitDirty={gitDirty} onEnterDiff={onEnterDiff} onExitDiff={onExitDiff}
         onEnterEdit={onEnterEdit} onExitEdit={onExitEdit} onSave={onSave} readOnly={readOnly}
-        copied={copied} onCopy={copyAll} lineCount={lineCount} onClose={onClose}
+        copied={copied} onCopy={copyAll} onClose={onClose}
         onBack={onBack} onForward={onForward} canBack={canBack} canForward={canForward}
       />
 
