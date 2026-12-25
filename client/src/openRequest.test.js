@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { isTabDirty, needsConfirm, addFileTabs, failureText } from './openRequest'
+import { needsConfirm, addFileTabs, failureText } from './openRequest'
+import { isTabDirty } from './tabState'
 
 const clean = { id: 'a', file: { path: '/p/a.md' }, content: 'x', isEditing: true, editContent: 'x' }
 const dirty = { ...clean, editContent: 'y' }
@@ -27,6 +28,6 @@ describe('open request decisions', () => {
   })
 
   it('names the path it could not open', () => {
-    expect(failureText({ path: '/x', reason: 'notFound' })).toBe('파일을 찾을 수 없습니다. /x')
+    expect(failureText({ path: '/x', reason: 'notFound' })).toBe('File not found: /x')
   })
 })

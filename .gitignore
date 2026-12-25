@@ -45,3 +45,6 @@ target/
 !README*.md
 !CHANGELOG.md
 .gstack/
+
+# Local git worktrees
+.worktrees/

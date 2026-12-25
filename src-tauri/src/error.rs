@@ -18,6 +18,10 @@ pub enum AppError {
     Watcher(#[from] notify::Error),
     #[error("Git error: {0}")]
     Git(#[from] git2::Error),
+    #[error("A file or folder with that name already exists")]
+    AlreadyExists,
+    #[error("Couldn't move to Trash: {0}")]
+    Trash(String),
     #[error("Internal lock error")]
     LockPoisoned,
 }

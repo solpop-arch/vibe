@@ -1,6 +1,8 @@
 mod commands;
 pub mod constants;
 mod error;
+#[cfg(target_os = "macos")]
+mod menu;
 pub mod link_index;
 mod open_request;
 mod state;
@@ -13,7 +15,12 @@ use tauri::Manager;
 use tauri_plugin_cli::CliExt;
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The predefined Quit item ends the app without asking the window, so
+    // unsaved tabs would be lost. Replace it with one that closes the window.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::handle);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_cli::init())
         .manage(AppState::new())

@@ -42,6 +42,10 @@ fn classify(status: Status) -> Option<&'static str> {
 }
 
 fn open_repo(root: &Path) -> Option<Repository> {
+    // A status of a home-sized work tree would walk all of it.
+    if crate::constants::is_broad_root(root) {
+        return None;
+    }
     Repository::discover(root).ok().and_then(|repo| {
         // Only accept if the discovered workdir matches our root (no parent repos).
         let workdir = repo.workdir()?.canonicalize().ok()?;

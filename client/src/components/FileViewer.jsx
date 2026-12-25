@@ -24,7 +24,7 @@ const FileViewer = ({
   externallyChanged, onReload, openSearchRef, closeSearchRef,
   rootPath, onLinkOpen,
   onBack, onForward, canBack, canForward,
-  initialScroll, onScrollChange, loading,
+  initialScroll, onScrollChange, loading, readOnly,
 }) => {
   const [mdTab, setMdTab] = useState('edit')
   const [diffData, setDiffData] = useState(null)
@@ -233,7 +233,7 @@ const FileViewer = ({
         externallyChanged={externallyChanged} onReload={onReload}
         diffMode={diffMode} diffSideBySide={diffSideBySide} onToggleSideBySide={toggleSideBySide}
         gitDirty={gitDirty} onEnterDiff={onEnterDiff} onExitDiff={onExitDiff}
-        onEnterEdit={onEnterEdit} onExitEdit={onExitEdit} onSave={onSave}
+        onEnterEdit={onEnterEdit} onExitEdit={onExitEdit} onSave={onSave} readOnly={readOnly}
         copied={copied} onCopy={copyAll} lineCount={lineCount} onClose={onClose}
         onBack={onBack} onForward={onForward} canBack={canBack} canForward={canForward}
       />

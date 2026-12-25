@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import * as api from './api'
 import App from './App'
 
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: vi.fn(), close: vi.fn() }) }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: vi.fn(), close: vi.fn(), destroy: vi.fn(), onCloseRequested: async () => () => {} }) }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0') }))
 vi.mock('./api')
 // The real panes are covered by their own tests; here they only expose tab state.

@@ -5,6 +5,16 @@
 ### Added
 - Open files directly — `open -a vibe <file or folder>` on macOS and `vibe <file>` on first launch; a file outside the current project switches to the deepest registered project holding it (else its folder), after asking about unsaved tabs
 
+### Changed
+- Deleting in the explorer asks first and moves to the Trash
+- Creating or renaming over an existing name is refused
+- A home-sized folder shows and watches its top level only
+
+### Fixed
+- Your own saves no longer show as "changed externally"; real outside changes are flagged on every edited tab and checked again before saving
+- Unsaved text is asked about before switching projects, closing, quitting (Cmd+Q), deleting or renaming; failed saves are shown on screen
+- A file that can't be read can no longer be edited and saved over
+
 ## [1.2.0] - 2026-05-12
 
 링크 그래프 시각화. v1.1.0에서 만든 인덱스를 대시보드 미니 그래프로 노출 — 문서 의존성을 한눈에 본다. 뷰어 한도/안정화 + 마크다운 소프트 줄바꿈 + 라이선스 전환.

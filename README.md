@@ -90,7 +90,7 @@ A file opens in the current project if it is inside it. Otherwise vibe switches 
 | `Cmd+1-9` | Switch between projects |
 | `A` / `Shift+A` | New file / New folder |
 | `R` | Rename |
-| `Del` | Delete |
+| `Del` | Move to Trash |
 | `C` | Copy path |
 | `Space` / `Shift+Space` | Page scroll |
 | `Esc` | Close / Back |
@@ -106,7 +106,7 @@ A file opens in the current project if it is inside it. Otherwise vibe switches 
 
 ### Prerequisites
 
-- [Rust](https://rustup.rs/) (1.70+)
+- [Rust](https://rustup.rs/) (1.87+)
 - [Node.js](https://nodejs.org/) (18+)
 
 ### Build

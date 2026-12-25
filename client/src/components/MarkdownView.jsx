@@ -9,6 +9,7 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import * as api from '../api'
 import { FONT_MONO, FONT_SERIF } from '../constants'
+import { toggleTaskAtLine } from '../tabState'
 
 // Raw HTML in markdown is sanitized (scripts, event handlers, iframes, javascript: URLs
 // are dropped). Heading ids keep their plain form (no `user-content-` prefix) so
@@ -148,17 +149,6 @@ function BrokenLink({ href, children }) {
   )
 }
 
-// Flip the `[ ]` / `[x]` task marker on a 1-based source line. Returns new content, or null.
-function toggleTaskAtLine(content, lineNumber) {
-  const lines = content.split('\n')
-  const i = lineNumber - 1
-  if (i < 0 || i >= lines.length) return null
-  const m = lines[i].match(/^(\s*[-*+]\s+)\[([ xX])\]/)
-  if (!m) return null
-  lines[i] = m[1] + '[' + (m[2] === ' ' ? 'x' : ' ') + ']' + lines[i].slice(m[1].length + 3)
-  return lines.join('\n')
-}
-
 function makeMarkdownComponents(isDark, fileDirPath, rootPath, onLinkOpen, brokenHrefs, onToggleLine) {
   const border = '1px solid var(--border)'
   const hl = isDark ? vscDarkPlus : oneLight
@@ -218,7 +208,7 @@ export default function MarkdownView({ content, isDark, fileDirPath, rootPath, o
   const handleToggleLine = useCallback((line) => {
     if (!onTaskToggle) return
     const next = toggleTaskAtLine(content, line)
-    if (next != null && next !== content) onTaskToggle(next)
+    if (next != null && next !== content) onTaskToggle(next, line)
   }, [content, onTaskToggle])
   const handleDoubleClick = useCallback((e) => {
     if (!onActivateEdit) return

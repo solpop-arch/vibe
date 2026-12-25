@@ -90,7 +90,7 @@ open -a vibe /path/to/file.md
 | `Cmd+1-9` | 프로젝트 전환 |
 | `A` / `Shift+A` | 새 파일 / 새 폴더 |
 | `R` | 이름 변경 |
-| `Del` | 삭제 |
+| `Del` | 휴지통으로 이동 |
 | `C` | 경로 복사 |
 | `Space` / `Shift+Space` | 페이지 스크롤 |
 | `Esc` | 닫기 / 뒤로 |
@@ -106,7 +106,7 @@ open -a vibe /path/to/file.md
 
 ### 필수 조건
 
-- [Rust](https://rustup.rs/) (1.70+)
+- [Rust](https://rustup.rs/) (1.87+)
 - [Node.js](https://nodejs.org/) (18+)
 
 ### 빌드

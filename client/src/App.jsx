@@ -15,7 +15,12 @@ import {
   SHORTCUTS_VIEWER_VIEW, SHORTCUTS_VIEWER_VIEW_DIRTY, SHORTCUTS_VIEWER_DIFF,
   SHORTCUTS_VIEWER_EDIT, SHORTCUTS_VIEWER_EDIT_MD, SHORTCUTS_EXPLORER,
 } from './constants'
-import { isTabDirty, needsConfirm, addFileTabs, failureText } from './openRequest'
+import { needsConfirm, addFileTabs, failureText } from './openRequest'
+import {
+  newTab, isTabDirty, startEdit, endEdit, reloaded, fromDisk, saved, saveConflict,
+  toggleTaskAtLine, isUnder, renameInTabs,
+} from './tabState'
+import { createPathQueue } from './diskQueue'
 
 // ── Sidebar resize ────────────────────────────────────────────────────────────
 const SIDEBAR_DEFAULT_WIDTH = 220
@@ -34,7 +39,7 @@ function loadSidebarWidth() {
 }
 
 // ── About modal ───────────────────────────────────────────────────────────────
-function AboutModal({ onClose }) {
+function AboutModal({ onClose, onOpenLink }) {
   const [version, setVersion] = useState('')
   useEffect(() => { getVersion().then(setVersion) }, [])
   return (
@@ -63,7 +68,8 @@ function AboutModal({ onClose }) {
         <div style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', lineHeight:1.8 }}>
           Tauri v2 · Rust · React + Vite
         </div>
-        <a href="https://github.com/solpop-arch/vibe" target="_blank" rel="noreferrer"
+        <a href="https://github.com/solpop-arch/vibe"
+          onClick={e => { e.preventDefault(); onOpenLink(e.currentTarget.href) }}
           style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--accent)', textDecoration:'none' }}>
           github.com/solpop-arch/vibe ↗
         </a>
@@ -84,24 +90,27 @@ function App() {
   const viewerRef   = useRef(null)
 
   const selectedFileRef    = useRef(null)
-  const isEditingRef       = useRef(false)
-  const editContentRef     = useRef('')
-  const fileContentRef     = useRef('')
   const rootPathRef        = useRef('')
-  const requireCleanRef    = useRef(null)
   const handleEscapeKeyRef = useRef(null)
   const handleViewerKeyRef = useRef(null)
+  const handleKeyRef       = useRef(null)
   const openSearchRef      = useRef(null)
   const closeSearchRef     = useRef(null)
-  const externallyChangedRef = useRef(false)
   const activeFocusRef     = useRef('explorer')
   const pendingActionRef   = useRef(null)
   const openBusyRef        = useRef(false)
   const heldOpenPlanRef    = useRef(null)
+  const leaveBusyRef       = useRef(false)
+  const queuedRef          = useRef([])          // requests waiting for the dialog
+  const dialogRef          = useRef(null)
+  const diskRef            = useRef(null)
+  if (!diskRef.current) diskRef.current = createPathQueue()
+  const seenRef            = useRef(new Map())   // path → content last read or written
+  const savedPathsRef      = useRef(new Set())   // files whose latest change is ours
 
   const [rootReady, setRootReady]               = useState(false)
   const [rootChecked, setRootChecked]           = useState(false)
-  const [openErrors, setOpenErrors]             = useState([])
+  const [notices, setNotices]                   = useState([])
   const [tabs, setTabs]                         = useState([])
   const [activeId, setActiveId]                 = useState(null)
   const [pendingAction, setPendingAction]       = useState(null)
@@ -125,17 +134,13 @@ function App() {
   const [refreshing, setRefreshing]             = useState(false)
   const [justRefreshed, setJustRefreshed]       = useState(false)
   const navScrollsByTabRef                      = useRef(new Map())
-  const goBackRef                               = useRef(null)
-  const goForwardRef                            = useRef(null)
   const gitRefetchTimerRef                      = useRef(null)
   const dashboardRefetchTimerRef                = useRef(null)
   const activeIdRef                             = useRef(null)
+  // tabsRef is the current tab list: every change goes through commitTabs, so
+  // async work never reads a list older than its own writes.
   const tabsRef                                 = useRef([])
-  const handleCloseTabRef                       = useRef(null)
-  const switchTabRelativeRef                    = useRef(null)
   activeIdRef.current = activeId
-  tabsRef.current = tabs
-  pendingActionRef.current = pendingAction
 
   const active                                  = tabs.find(t => t.id === activeId) || null
   const selectedFile        = active?.file ?? null
@@ -149,20 +154,23 @@ function App() {
   const navRef              = useRef(nav)
   navRef.current = nav
 
-  const updateActiveTab = useCallback((partial) => {
-    setTabs(ts => ts.map(t => t.id === activeIdRef.current ? { ...t, ...(typeof partial === 'function' ? partial(t) : partial) } : t))
+  const commitTabs = useCallback((change) => {
+    tabsRef.current = change(tabsRef.current)
+    setTabs(tabsRef.current)
   }, [])
-  const updateTabById = useCallback((id, partial) => {
-    setTabs(ts => ts.map(t => t.id === id ? { ...t, ...(typeof partial === 'function' ? partial(t) : partial) } : t))
-  }, [])
-  const setSelectedFile      = useCallback((file) => updateActiveTab({ file }), [updateActiveTab])
-  const setFileContent       = useCallback((v) => updateActiveTab(t => ({ content: typeof v === 'function' ? v(t.content) : v })), [updateActiveTab])
-  const setIsEditing         = useCallback((v) => updateActiveTab(t => ({ isEditing: typeof v === 'function' ? v(t.isEditing) : v })), [updateActiveTab])
-  const setEditContent       = useCallback((v) => updateActiveTab(t => ({ editContent: typeof v === 'function' ? v(t.editContent) : v })), [updateActiveTab])
-  const setExternallyChanged = useCallback((v) => updateActiveTab(t => ({ externallyChanged: typeof v === 'function' ? v(t.externallyChanged) : v })), [updateActiveTab])
-  const setDiffMode          = useCallback((v) => updateActiveTab(t => ({ diffMode: typeof v === 'function' ? v(t.diffMode) : v })), [updateActiveTab])
-  const setNav               = useCallback((v) => updateActiveTab(t => ({ nav: typeof v === 'function' ? v(t.nav) : v })), [updateActiveTab])
-  const setFileLoading       = useCallback((v) => updateActiveTab(t => ({ loading: typeof v === 'function' ? v(t.loading) : v })), [updateActiveTab])
+  const activate = useCallback((id) => { activeIdRef.current = id; setActiveId(id) }, [])
+  const showDialog = useCallback((action) => { pendingActionRef.current = action; setPendingAction(action) }, [])
+  const notify = useCallback((msg) => setNotices(list => list.includes(msg) ? list : [...list, msg]), [])
+  const findTab = (id) => tabsRef.current.find(t => t.id === id)
+  const updateTabById = useCallback((id, change) => {
+    commitTabs(ts => ts.map(t => t.id === id ? change(t) : t))
+  }, [commitTabs])
+  // Apply a disk result only if the tab still shows that file.
+  const patchTab = useCallback((id, path, change) => {
+    updateTabById(id, t => t.file.path === path ? change(t) : t)
+  }, [updateTabById])
+  const setEditContent = useCallback((v) => updateTabById(activeIdRef.current, t => ({ ...t, editContent: v })), [updateTabById])
+  const setDiffMode    = useCallback((v) => updateTabById(activeIdRef.current, t => ({ ...t, diffMode: v })), [updateTabById])
 
   const getNavScrolls = useCallback((id) => {
     let arr = navScrollsByTabRef.current.get(id)
@@ -222,29 +230,29 @@ function App() {
   const isDark = theme === 'dark'
 
   selectedFileRef.current     = selectedFile
-  isEditingRef.current        = isEditing
-  editContentRef.current      = editContent
-  fileContentRef.current      = fileContent
   rootPathRef.current         = rootPath
-  externallyChangedRef.current = externallyChanged
-  activeFocusRef.current       = activeFocus
+  activeFocusRef.current      = activeFocus
 
   const isDirty = isEditing && editContent !== fileContent
 
   const makeTabId = () => `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-  const fetchIntoTab = useCallback((id, file) => {
-    api.readFile(file.path)
-      .then(d => updateTabById(id, { content: d.content || '', loading: false }))
-      .catch(err => updateTabById(id, { content: formatReadError(err), loading: false }))
-  }, [updateTabById])
+  const readDisk = useCallback((path) => api.readFile(path).then(
+    d => ({ content: d.content || '' }),
+    err => ({ error: formatReadError(err) }),
+  ), [])
+
+  const syncTab = useCallback((id, path, apply = fromDisk) => diskRef.current.run(path, async () => {
+    const disk = await readDisk(path)
+    if (disk.error == null) seenRef.current.set(path, disk.content)
+    patchTab(id, path, t => apply(t, disk))
+  }), [readDisk, patchTab])
 
   // Replace active tab's file. navStrategy: {type:'append'} | {type:'history', newIndex} | {type:'reset'}
   const replaceActiveFile = useCallback((file, navStrategy) => {
     const id = activeIdRef.current
     if (!id) return
-    setTabs(ts => ts.map(t => {
-      if (t.id !== id) return t
+    updateTabById(id, t => {
       let newNav = t.nav
       if (navStrategy?.type === 'append') {
         const truncated = t.nav.stack.slice(0, t.nav.index + 1)
@@ -257,10 +265,10 @@ function App() {
         navScrollsByTabRef.current.set(id, [])
         newNav = { stack: [file], index: 0 }
       }
-      return { ...t, file, content: '', isEditing: false, editContent: '', externallyChanged: false, diffMode: false, loading: true, nav: newNav }
-    }))
-    fetchIntoTab(id, file)
-  }, [fetchIntoTab])
+      return { ...newTab(id, file), nav: newNav }
+    })
+    syncTab(id, file.path)
+  }, [updateTabById, syncTab])
 
   const loadGitStatus = useCallback(async (rootAbs) => {
     try {
@@ -333,14 +341,15 @@ function App() {
       const totalLang = Object.values(langCounts).reduce((a, b) => a + b, 0) || 1
       const langStats = Object.entries(langCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, pct: Math.round(count / totalLang * 100), color: LANG_COLORS[name] || LANG_COLORS.Other }))
       const recentFiles = allFiles
-        .filter(f => f.modifiedMs && !isHiddenFile(f))
+        .filter(f => f.modifiedMs && !isHiddenFile(f) && !savedPathsRef.current.has(f.path))
         .sort((a, b) => b.modifiedMs - a.modifiedMs)
         .slice(0, RECENT_CHANGES_LIMIT)
         .map(f => makeRecentEntry(f.path, f.modifiedMs))
       setRecentChanges(recentFiles)
+      if (result.shallow) notify('This folder is too large to scan: only its top level is listed here and watched.')
       setDashboardData({ projectName: basenameOf(rootPath_) || 'project', projectPath: rootPath_, totalFiles: allFiles.length, totalFolders, langStats, docs: docsWithLines, fileTimes: new Map(allFiles.filter(f => f.modifiedMs).map(f => [f.path, f.modifiedMs])) })
     } catch (e) { console.error('Dashboard load failed:', e) }
-  }, [])
+  }, [notify])
 
   const loadLinkHealth = useCallback(async () => {
     try {
@@ -363,133 +372,252 @@ function App() {
     }, 10)
   }, [])
 
-  const saveFile = useCallback(async () => {
-    if (!selectedFileRef.current) return
-    if (externallyChangedRef.current && !window.confirm('This file was changed externally. Overwrite it with your edits?')) return
-    try { await api.writeFile(selectedFileRef.current.path, editContentRef.current); setFileContent(editContentRef.current) }
-    catch (e) { console.error('Save failed:', e) }
-  }, [])
+  const writeDisk = async (path, text) => {
+    try { await api.writeFile(path, text) }
+    catch (e) { notify(`Couldn't save ${path} (${e}). Your edits are still here.`); return false }
+    seenRef.current.set(path, text)
+    savedPathsRef.current.add(path)
+    return true
+  }
 
-  // View-mode task-checkbox toggle: persist new content directly to the file.
-  const saveContent = useCallback(async (newContent) => {
-    if (!selectedFileRef.current) return
-    try { await api.writeFile(selectedFileRef.current.path, newContent); setFileContent(newContent) }
-    catch (e) { console.error('Save failed:', e) }
-  }, [])
+  // The dialog plugin makes window.confirm asynchronous.
+  const confirmOverwrite = async (name, conflict) => !!await window.confirm(conflict === 'changed'
+    ? `${name} was changed on disk. Overwrite it with your edits?`
+    : `Couldn't read ${name} to check for other changes. Save anyway?`)
 
-  const makeTab = (file) => ({
-    id: makeTabId(), file,
-    content: '', isEditing: false, editContent: '',
-    externallyChanged: false, diffMode: false,
-    nav: { stack: [file], index: 0 }, loading: true,
-  })
+  // Write a tab's edits. Resolves true when nothing of it is left unsaved.
+  const saveTab = (id) => {
+    const path = findTab(id)?.file.path
+    if (!path) return Promise.resolve(true)
+    return diskRef.current.run(path, async () => {
+      const tab = findTab(id)
+      if (!tab || tab.file.path !== path || !isTabDirty(tab)) return true
+      const disk = await readDisk(path)
+      const conflict = saveConflict(tab, disk, tab.editContent)
+      if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
+        if (conflict === 'changed') patchTab(id, path, t => ({ ...t, externallyChanged: true }))
+        return false
+      }
+      const text = findTab(id)?.editContent
+      if (text == null || !await writeDisk(path, text)) return false
+      patchTab(id, path, t => saved(t, text))
+      return true
+    })
+  }
+  const saveFile = () => saveTab(activeIdRef.current)
+
+  // View-mode task-checkbox toggle: persist straight to the file. The line is
+  // toggled in the tab's latest content, so quick clicks don't undo each other.
+  const saveContent = (nextContent, line) => {
+    const id = activeIdRef.current
+    const path = findTab(id)?.file.path
+    if (!path) return
+    diskRef.current.run(path, async () => {
+      const tab = findTab(id)
+      if (!tab || tab.file.path !== path || tab.loading || tab.error || tab.isEditing) return
+      const text = line ? toggleTaskAtLine(tab.content, line) : nextContent
+      if (text == null) return
+      const disk = await readDisk(path)
+      const conflict = saveConflict(tab, disk, text)
+      if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
+        patchTab(id, path, t => fromDisk(t, disk))
+        return
+      }
+      if (await writeDisk(path, text)) patchTab(id, path, t => saved(t, text))
+    })
+  }
+
+  const reloadTab = (id) => {
+    const path = findTab(id)?.file.path
+    if (!path) return
+    diskRef.current.run(path, async () => {
+      const disk = await readDisk(path)
+      const tab = findTab(id)
+      if (!tab || tab.file.path !== path) return
+      if (isTabDirty(tab)) {
+        if (disk.error != null) { notify(`Couldn't reload ${path}. Your edits are still here.`); return }
+        if (!await window.confirm(`Discard your edits to ${tab.file.name} and load the version on disk?`)) return
+      }
+      if (disk.error == null) seenRef.current.set(path, disk.content)
+      patchTab(id, path, t => reloaded(t, disk))
+    })
+  }
+  const reloadCurrentFile = () => reloadTab(activeIdRef.current)
 
   const openOrSwitchToFile = useCallback((file) => {
     if (!file || file.isDirectory) return
-    const existing = tabsRef.current.find(t => t.file?.path === file.path)
+    const unmark = () => setChangedFiles(prev => { if (!prev.has(file.path)) return prev; const n = new Set(prev); n.delete(file.path); return n })
+    const existing = tabsRef.current.find(t => t.file.path === file.path)
     if (existing) {
-      setActiveId(existing.id)
-      setChangedFiles(prev => { if (!prev.has(file.path)) return prev; const n = new Set(prev); n.delete(file.path); return n })
+      activate(existing.id)
+      unmark()
       handleFocusChange('viewer')
       return
     }
-    const newTab = makeTab(file)
-    const { id } = newTab
-    navScrollsByTabRef.current.set(id, [])
-    setTabs(ts => [...ts, newTab])
-    setActiveId(id)
-    setChangedFiles(prev => { if (!prev.has(file.path)) return prev; const n = new Set(prev); n.delete(file.path); return n })
+    const tab = newTab(makeTabId(), file)
+    navScrollsByTabRef.current.set(tab.id, [])
+    commitTabs(ts => [...ts, tab])
+    activate(tab.id)
+    unmark()
     handleFocusChange('viewer')
-    fetchIntoTab(id, file)
-  }, [handleFocusChange, fetchIntoTab])
+    syncTab(tab.id, file.path)
+  }, [activate, commitTabs, handleFocusChange, syncTab])
 
-  const closeTab = useCallback((id) => {
-    const idx = tabsRef.current.findIndex(t => t.id === id)
-    if (idx < 0) return
-    const remaining = tabsRef.current.filter(t => t.id !== id)
-    navScrollsByTabRef.current.delete(id)
-    setTabs(remaining)
-    if (id === activeIdRef.current) {
-      if (remaining.length === 0) { setActiveId(null); handleFocusChange('explorer') }
-      else {
-        const next = remaining[Math.min(idx, remaining.length - 1)]
-        setActiveId(next.id)
+  // Remove tabs, moving to a neighbour if the shown one goes.
+  const dropTabs = useCallback((matches) => {
+    const all = tabsRef.current
+    const idx = all.findIndex(t => t.id === activeIdRef.current)
+    const remaining = all.filter(t => !matches(t))
+    if (remaining.length === all.length) return
+    all.filter(matches).forEach(t => navScrollsByTabRef.current.delete(t.id))
+    commitTabs(() => remaining)
+    if (idx >= 0 && matches(all[idx])) {
+      if (remaining.length === 0) { activate(null); handleFocusChange('explorer') }
+      else activate(remaining[Math.min(idx, remaining.length - 1)].id)
+    }
+  }, [activate, commitTabs, handleFocusChange])
+  const closeTab = useCallback((id) => dropTabs(t => t.id === id), [dropTabs])
+
+  const switchProject = useCallback(async (path) => {
+    await diskRef.current.idle()
+    await api.setRoot(path)
+    commitTabs(() => []); activate(null)
+    navScrollsByTabRef.current = new Map()
+    seenRef.current = new Map(); savedPathsRef.current = new Set()
+    setChangedFiles(new Set()); setRecentChanges([])
+    setDashboardData(null)
+    setBrokenLinks([]); setOrphanDocs([]); setGraphData(null)
+    setGitInfo({ isRepo: false, branch: null, filesByAbs: new Map(), dirtyCount: 0 })
+    setRootPath(path)
+    getCurrentWindow().setTitle(`vibe. — ${basenameOf(path)}`)
+    const list = addProject(path)
+    setProjects(list)
+    setRefreshKey(k => k + 1)
+    setRootReady(true)
+  }, [activate, commitTabs])
+
+  // ── Anything that would drop unsaved text goes through guard ──────────────
+  // `matches` picks the tabs at risk; proceed(discard) runs once they are safe.
+  const guard = (matches, proceed, options = {}) => {
+    // One at a time: a request made while another is being decided waits.
+    if (pendingActionRef.current || leaveBusyRef.current) {
+      queuedRef.current.push({ kind: options.kind, run: () => guard(matches, proceed, options) })
+      return
+    }
+    const { cancel, kind } = options
+    if (!tabsRef.current.some(t => matches(t) && isTabDirty(t))) return proceed(false)
+    showDialog({ matches, proceed, cancel, kind })
+  }
+  const anyTab = () => true
+  const isTab = (id) => (t) => t.id === id
+
+  // Once a dialog is gone: requests that waited for it, then open requests.
+  const afterDialog = () => {
+    while (queuedRef.current.length && !pendingActionRef.current) queuedRef.current.shift().run()
+    if (!pendingActionRef.current) pumpOpenRequestsRef.current()
+  }
+  const cancelDialog = () => {
+    const action = pendingActionRef.current
+    if (!action) return
+    showDialog(null)
+    action.cancel?.()
+    afterDialog()
+  }
+  const resolveDialog = async (save) => {
+    const action = pendingActionRef.current
+    if (!action) return
+    leaveBusyRef.current = true
+    showDialog(null)
+    try {
+      if (save) {
+        for (const tab of tabsRef.current.filter(t => action.matches(t) && isTabDirty(t))) {
+          if (!await saveTab(tab.id)) { action.cancel?.(); return }
+        }
+        // Something was typed while saving: ask again rather than lose it.
+        if (tabsRef.current.some(t => action.matches(t) && isTabDirty(t))) { showDialog(action); return }
       }
+      await action.proceed(!save)
+    } finally {
+      leaveBusyRef.current = false
+      afterDialog()
     }
-  }, [handleFocusChange])
+  }
 
-  const executeAction = useCallback((action) => {
-    setPendingAction(null)
-    switch (action.type) {
-      case 'close':
-        closeTab(action.id ?? activeIdRef.current)
-        break
-      case 'changeFile':
-        // Replaces ACTIVE tab's file in place (used by internal links + back/forward)
-        if (action.fromHistory) {
-          replaceActiveFile(action.file, { type: 'history', newIndex: action.newIndex })
-        } else {
-          replaceActiveFile(action.file, { type: 'append' })
-        }
-        setChangedFiles(prev => { if (!prev.has(action.file.path)) return prev; const n = new Set(prev); n.delete(action.file.path); return n })
-        handleFocusChange('viewer')
-        break
-      case 'exitEdit':
-        setIsEditing(false)
-        if (externallyChangedRef.current) {
-          setExternallyChanged(false)
-          if (selectedFileRef.current) {
-            const id = activeIdRef.current
-            api.readFile(selectedFileRef.current.path)
-              .then(d => updateTabById(id, { content: d.content || '' }))
-              .catch(err => updateTabById(id, { content: formatReadError(err) }))
-          }
-        }
-        break
-      default: console.warn('Unknown action:', action.type)
+  const requestSwitch = (path) => guard(anyTab, async () => {
+    try { await switchProject(path) }
+    catch (e) { notify(`Couldn't open folder ${path} (${e})`) }
+  })
+  const requestQuit = () => guard(anyTab, () => getCurrentWindow().destroy(), { kind: 'quit' })
+  const onCloseRequested = (event) => {
+    if (pendingActionRef.current || leaveBusyRef.current) {
+      event.preventDefault()
+      const asked = pendingActionRef.current?.kind === 'quit' || queuedRef.current.some(q => q.kind === 'quit')
+      if (!asked) requestQuit()
+    } else if (tabsRef.current.some(isTabDirty)) {
+      event.preventDefault()
+      requestQuit()
     }
-  }, [handleFocusChange, closeTab, replaceActiveFile, setIsEditing, setExternallyChanged, updateTabById])
+  }
+  const onCloseRequestedRef = useRef(onCloseRequested)
+  onCloseRequestedRef.current = onCloseRequested
 
-  // Carry out a plan from Rust. Tabs are read through tabsRef, which is updated
-  // here as well because a project switch empties it before the next render.
+  // The explorer is about to delete or rename `path`.
+  const beforePathChange = (path) => new Promise(resolve => {
+    const matches = (t) => isUnder(t.file.path, path)
+    const asked = tabsRef.current.some(t => matches(t) && isTabDirty(t))
+    guard(matches, async (discard) => { await diskRef.current.idle(); resolve({ discard, asked }) }, { cancel: () => resolve(false) })
+  })
+  const handlePathRemoved = (path) => {
+    dropTabs(t => isUnder(t.file.path, path))
+    for (const p of [...seenRef.current.keys()]) if (isUnder(p, path)) seenRef.current.delete(p)
+    setChangedFiles(prev => new Set([...prev].filter(p => !isUnder(p, path))))
+    setRecentChanges(prev => prev.filter(e => !isUnder(e.path, path)))
+  }
+  const handlePathRenamed = (from, to, discard) => {
+    const moved = tabsRef.current.filter(t => isUnder(t.file.path, from))
+    if (discard) commitTabs(ts => ts.map(t => isUnder(t.file.path, from) && isTabDirty(t) ? endEdit(t) : t))
+    for (const [p, content] of [...seenRef.current]) {
+      if (!isUnder(p, from)) continue
+      seenRef.current.delete(p)
+      seenRef.current.set(to + p.slice(from.length), content)
+    }
+    commitTabs(ts => renameInTabs(ts, from, to))
+    moved.forEach(({ id }) => syncTab(id, findTab(id).file.path))
+  }
+
+  // Carry out a plan from Rust.
   const applyOpenPlan = async (plan) => {
-    if (plan.failed.length) setOpenErrors(plan.failed.map(failureText))
+    plan.failed.map(failureText).forEach(notify)
     if (plan.project) {
       try { await switchProject(plan.project) }
-      catch (e) { setOpenErrors([`폴더를 열지 못했습니다. ${plan.project} (${e})`]); return }
-      tabsRef.current = []
+      catch (e) { notify(`Couldn't open folder ${plan.project} (${e})`); return }
     }
     if (!plan.files.length) return
-    const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, plan.files, makeTab)
-    tabsRef.current = next
-    activeIdRef.current = id
+    const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, plan.files, (file) => newTab(makeTabId(), file))
     added.forEach(t => navScrollsByTabRef.current.set(t.id, []))
-    setTabs(ts => [...ts, ...added])
-    setActiveId(id)
+    commitTabs(() => next)
+    activate(id)
     const opened = new Set(plan.files.map(f => f.path))
     setChangedFiles(prev => new Set([...prev].filter(p => !opened.has(p))))
     handleFocusChange('viewer')
-    added.forEach(t => fetchIntoTab(t.id, t.file))
+    added.forEach(t => syncTab(t.id, t.file.path))
   }
 
   // Handle queued open requests one at a time. While a dialog is up they stay
   // queued in Rust and are picked up once it closes.
   const pumpOpenRequests = async () => {
-    if (openBusyRef.current || pendingActionRef.current) return
+    const blocked = () => pendingActionRef.current || leaveBusyRef.current
+    if (openBusyRef.current || blocked()) return
     openBusyRef.current = true
     try {
-      while (!pendingActionRef.current) {
+      while (!blocked()) {
         const plan = heldOpenPlanRef.current ?? await api.takeOpenRequest(loadProjects().map(p => p.path))
         heldOpenPlanRef.current = null
         if (!plan) break
         // Another dialog opened while we were waiting: keep the plan for later.
-        if (pendingActionRef.current) { heldOpenPlanRef.current = plan; break }
-        if (needsConfirm(plan, tabsRef.current)) {
-          pendingActionRef.current = { type: 'openRequest', plan }
-          setPendingAction(pendingActionRef.current)
-          break
-        }
-        await applyOpenPlan(plan)
+        if (blocked()) { heldOpenPlanRef.current = plan; break }
+        if (needsConfirm(plan, tabsRef.current)) guard(anyTab, () => applyOpenPlan(plan))
+        else await applyOpenPlan(plan)
       }
     } catch (e) { console.error('Open request failed:', e) }
     finally { openBusyRef.current = false }
@@ -497,37 +625,18 @@ function App() {
   const pumpOpenRequestsRef = useRef(pumpOpenRequests)
   pumpOpenRequestsRef.current = pumpOpenRequests
 
-  // Save every unsaved tab before leaving the project; stop at the first failure.
-  const saveDirtyTabs = async () => {
-    for (const tab of tabsRef.current.filter(isTabDirty)) {
-      // The dialog plugin makes window.confirm asynchronous.
-      if (tab.externallyChanged && !await window.confirm(`${tab.file.name} was changed externally. Overwrite it with your edits?`)) return false
-      try { await api.writeFile(tab.file.path, tab.editContent) }
-      catch (e) { setOpenErrors([`저장하지 못했습니다. ${tab.file.path} (${e})`]); return false }
-      updateTabById(tab.id, { content: tab.editContent, externallyChanged: false })
-    }
-    return true
+  const changeFile = (action) => {
+    const id = activeIdRef.current
+    guard(isTab(id), () => {
+      // Replaces ACTIVE tab's file in place (used by internal links + back/forward)
+      replaceActiveFile(action.file, action.fromHistory ? { type: 'history', newIndex: action.newIndex } : { type: 'append' })
+      setChangedFiles(prev => { if (!prev.has(action.file.path)) return prev; const n = new Set(prev); n.delete(action.file.path); return n })
+      handleFocusChange('viewer')
+    })
   }
-
-  const resolveOpenRequest = async (action, save) => {
-    openBusyRef.current = true
-    setPendingAction(null)
-    pendingActionRef.current = null
-    try {
-      if (!save || await saveDirtyTabs()) await applyOpenPlan(action.plan)
-    } finally {
-      openBusyRef.current = false
-      pumpOpenRequestsRef.current()
-    }
-  }
-
-  const requireClean = useCallback((action) => {
-    if (isEditingRef.current && editContentRef.current !== fileContentRef.current) setPendingAction(action); else executeAction(action)
-  }, [executeAction])
-  requireCleanRef.current = requireClean
 
   const handleFileSelect       = useCallback((file) => openOrSwitchToFile(file), [openOrSwitchToFile])
-  const handleLinkOpen         = useCallback((file) => requireClean({ type:'changeFile', file }), [requireClean])
+  const handleLinkOpen         = (file) => changeFile({ file })
   const handleScrollChange     = useCallback((data) => {
     const id = activeIdRef.current
     if (!id) return
@@ -536,67 +645,59 @@ function App() {
     const arr = getNavScrolls(id)
     arr[idx] = data
   }, [getNavScrolls])
-  const handleCloseTab         = useCallback((id) => {
-    const t = tabsRef.current.find(x => x.id === id)
+  const handleCloseTab         = (id) => {
+    const t = findTab(id)
     if (!t) return
-    const dirty = t.isEditing && t.editContent !== t.content
-    if (dirty) { setActiveId(id); setPendingAction({ type:'close', id }); return }
-    closeTab(id)
-  }, [closeTab])
-  const goBack                 = useCallback(() => {
+    if (isTabDirty(t)) activate(id)
+    guard(isTab(id), () => closeTab(id))
+  }
+  const goBack                 = () => {
     if (!selectedFileRef.current) return
     const { stack, index } = navRef.current
     if (index <= 0) return
-    const newIdx = index - 1
-    requireCleanRef.current({ type:'changeFile', file: stack[newIdx], fromHistory: true, newIndex: newIdx })
-  }, [])
-  const goForward              = useCallback(() => {
+    changeFile({ file: stack[index - 1], fromHistory: true, newIndex: index - 1 })
+  }
+  const goForward              = () => {
     if (!selectedFileRef.current) return
     const { stack, index } = navRef.current
     if (index >= stack.length - 1) return
-    const newIdx = index + 1
-    requireCleanRef.current({ type:'changeFile', file: stack[newIdx], fromHistory: true, newIndex: newIdx })
-  }, [])
+    changeFile({ file: stack[index + 1], fromHistory: true, newIndex: index + 1 })
+  }
   const switchToTab            = useCallback((id) => {
     if (id === activeIdRef.current) return
-    setActiveId(id)
+    activate(id)
     handleFocusChange('viewer')
-  }, [handleFocusChange])
-  const switchTabRelative      = useCallback((delta) => {
+  }, [activate, handleFocusChange])
+  const switchTabRelative      = (delta) => {
     const ts = tabsRef.current
     if (ts.length < 2) return
     const idx = ts.findIndex(t => t.id === activeIdRef.current)
     if (idx < 0) return
-    const next = ts[(idx + delta + ts.length) % ts.length]
-    setActiveId(next.id)
-  }, [])
-  goBackRef.current    = goBack
-  goForwardRef.current = goForward
-  handleCloseTabRef.current = handleCloseTab
-  switchTabRelativeRef.current = switchTabRelative
+    activate(ts[(idx + delta + ts.length) % ts.length].id)
+  }
   const toggleSidebar          = useCallback(() => setSidebarVisible(p => !p), [])
-  const enterEditMode          = useCallback(() => { setDiffMode(false); setEditContent(fileContentRef.current); setIsEditing(true) }, [])
-  const enterDiffMode          = useCallback(() => setDiffMode(true), [])
-  const exitDiffMode           = useCallback(() => setDiffMode(false), [])
-  const exitEditMode           = useCallback(() => requireClean({ type:'exitEdit' }), [requireClean])
-  const closeViewer            = useCallback(() => requireClean({ type:'close' }), [requireClean])
+  const enterEditMode          = () => updateTabById(activeIdRef.current, startEdit)
+  const enterDiffMode          = useCallback(() => setDiffMode(true), [setDiffMode])
+  const exitDiffMode           = useCallback(() => setDiffMode(false), [setDiffMode])
+  const exitEditMode           = () => {
+    const id = activeIdRef.current
+    guard(isTab(id), () => {
+      const tab = findTab(id)
+      if (!tab) return
+      updateTabById(id, endEdit)
+      if (tab.externallyChanged) syncTab(id, tab.file.path, reloaded)
+    })
+  }
+  const closeViewer            = () => handleCloseTab(activeIdRef.current)
   const focusExplorer          = useCallback(() => setActiveFocus('explorer'), [])
   const focusViewer            = useCallback(() => setActiveFocus('viewer'), [])
-  const handleUnsavedSave      = async () => {
-    const a = pendingAction
-    if (a.type === 'openRequest') return resolveOpenRequest(a, true)
-    await saveFile(); executeAction(a)
-  }
-  const handleUnsavedDiscard   = () => pendingAction.type === 'openRequest'
-    ? resolveOpenRequest(pendingAction, false)
-    : executeAction(pendingAction)
 
   const handleEscapeKey = () => {
     if (aboutOpen) { setAboutOpen(false); return }
-    if (pendingActionRef.current?.type === 'openRequest') { setPendingAction(null); return }
     if (closeSearchRef.current?.()) return
-    if (isEditingRef.current) { requireCleanRef.current({ type:'exitEdit' }); return }
-    if (selectedFileRef.current) { requireCleanRef.current({ type:'close' }); return }
+    const tab = findTab(activeIdRef.current)
+    if (tab?.isEditing) { exitEditMode(); return }
+    if (tab) { closeViewer(); return }
     handleFocusChange('explorer')
   }
   handleEscapeKeyRef.current = handleEscapeKey
@@ -610,22 +711,15 @@ function App() {
     finally { setRefreshing(false); setJustRefreshed(true); setTimeout(() => setJustRefreshed(false), 900) }
   }, [loadDashboard, loadGitStatus, loadLinkHealth])
 
-  const reloadCurrentFile = useCallback(() => {
-    if (!selectedFileRef.current) return
-    const id = activeIdRef.current
-    api.readFile(selectedFileRef.current.path)
-      .then(d => updateTabById(id, { content: d.content || '', externallyChanged: false }))
-      .catch(err => updateTabById(id, { content: formatReadError(err) }))
-  }, [updateTabById])
-
   const handleViewerKey = (e) => {
-    if (!selectedFileRef.current || isEditingRef.current) return false
+    const tab = findTab(activeIdRef.current)
+    if (!tab || tab.isEditing) return false
     const t = e.target
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return false
     const k = resolveKey(e.key)
-    if (k === 'e') { e.preventDefault(); setDiffMode(false); setEditContent(fileContentRef.current); setIsEditing(true); return true }
+    if (k === 'e') { e.preventDefault(); enterEditMode(); return true }
     if (k === 'd' && selectedFileRef.current && gitInfo.filesByAbs.has(selectedFileRef.current.path)) { e.preventDefault(); setDiffMode(true); return true }
-    if (k === 'l' && externallyChangedRef.current) { e.preventDefault(); reloadCurrentFile(); return true }
+    if (k === 'l' && tab.externallyChanged) { e.preventDefault(); reloadCurrentFile(); return true }
     if (e.key === ' ') {
       e.preventDefault()
       // Find first actually scrollable element inside the viewer
@@ -643,22 +737,6 @@ function App() {
     return false
   }
   handleViewerKeyRef.current = handleViewerKey
-
-  const switchProject = useCallback(async (path) => {
-    await api.setRoot(path)
-    setTabs([]); setActiveId(null)
-    navScrollsByTabRef.current = new Map()
-    setChangedFiles(new Set()); setRecentChanges([])
-    setDashboardData(null)
-    setBrokenLinks([]); setOrphanDocs([]); setGraphData(null)
-    setGitInfo({ isRepo: false, branch: null, filesByAbs: new Map(), dirtyCount: 0 })
-    setRootPath(path)
-    getCurrentWindow().setTitle(`vibe. — ${basenameOf(path)}`)
-    const list = addProject(path)
-    setProjects(list)
-    setRefreshKey(k => k + 1)
-    setRootReady(true)
-  }, [])
 
   useEffect(() => {
     api.getRoot().then(r => {
@@ -680,7 +758,40 @@ function App() {
     return () => { unmounted = true; unlisten?.() }
   }, [rootChecked])
 
-  useEffect(() => { if (!pendingAction && rootChecked) pumpOpenRequestsRef.current() }, [pendingAction])
+  // Closing the window (button, Cmd+Q, Cmd+W) waits for unsaved tabs.
+  useEffect(() => {
+    let unlisten = null, unmounted = false
+    getCurrentWindow().onCloseRequested(e => onCloseRequestedRef.current(e)).then(fn => { if (unmounted) fn(); else unlisten = fn })
+    return () => { unmounted = true; unlisten?.() }
+  }, [])
+
+  // While the unsaved-changes dialog is up it owns the keyboard.
+  const cancelDialogRef = useRef(cancelDialog)
+  cancelDialogRef.current = cancelDialog
+  const dialogOpen = !!pendingAction
+  useEffect(() => {
+    if (!dialogOpen) return
+    const origin = document.activeElement
+    dialogRef.current?.focus()
+    const onKey = (e) => {
+      const key = resolveKey(e.key)
+      if (e.key === 'Escape') { e.preventDefault(); cancelDialogRef.current() }
+      // Keep the app's shortcuts from the native menu too; Cmd+Q still quits.
+      else if ((e.metaKey || e.ctrlKey) && key !== 'q' && key !== 'h' && key !== 'm') e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      if (origin?.isConnected) origin.focus()
+    }
+  }, [dialogOpen])
+
+  // Looking at a file clears its change marker.
+  useEffect(() => {
+    const path = selectedFile?.path
+    if (path) setChangedFiles(prev => { if (!prev.has(path)) return prev; const n = new Set(prev); n.delete(path); return n })
+  }, [activeId, selectedFile?.path])
   useEffect(() => { if (rootReady) { loadDashboard(); loadGitStatus(rootPath); loadLinkHealth() } }, [rootReady, loadDashboard, loadGitStatus, loadLinkHealth, rootPath])
 
   useEffect(() => {
@@ -688,6 +799,29 @@ function App() {
     api.onLinkIndexReady(() => { loadLinkHealth() }).then(fn => { if (unmounted) fn(); else ref.current = fn })
     return () => { unmounted = true; ref.current?.() }
   }, [loadLinkHealth])
+
+  // Badge a file as changed by someone else.
+  const markChanged = (path) => {
+    setChangedFiles(prev => new Set(prev).add(path))
+    if (isHiddenFile({ name: basenameOf(path) })) return
+    setRecentChanges(prev => [makeRecentEntry(path, Date.now()), ...prev.filter(e => e.path !== path)].slice(0, RECENT_CHANGES_LIMIT))
+  }
+
+  // A notification only says "look again". For files we have read or saved, it
+  // is someone else's change only if the disk holds something different.
+  const checkChangedPath = (path) => {
+    const open = tabsRef.current.filter(t => t.file.path === path)
+    if (!open.length && !seenRef.current.has(path)) { markChanged(path); return }
+    diskRef.current.run(path, async () => {
+      const disk = await readDisk(path)
+      if (disk.error != null || seenRef.current.get(path) !== disk.content) {
+        if (disk.error == null) seenRef.current.set(path, disk.content)
+        savedPathsRef.current.delete(path)
+        markChanged(path)
+      }
+      tabsRef.current.filter(t => t.file.path === path).forEach(t => patchTab(t.id, path, tab => fromDisk(tab, disk)))
+    })
+  }
 
   useEffect(() => {
     const ref = { current: null }; let unmounted = false
@@ -698,74 +832,58 @@ function App() {
       if (gitEvent) scheduleGitRefetch(rootPathRef.current)
       if (paths.length > 0) {
         setRefreshKey(k => k + 1)
-        setChangedFiles(prev => { const n = new Set(prev); paths.forEach(p => n.add(p)); return n })
-        // Immediately update recentChanges (all file types) for the watcher badge
-        const now = Date.now()
-        const filtered = paths.filter(p => !isHiddenFile({ name: basenameOf(p) }))
-        if (filtered.length > 0) {
-          const filteredSet = new Set(filtered)
-          const newEntries = filtered.map(p => makeRecentEntry(p, now))
-          setRecentChanges(prev => [...newEntries, ...prev.filter(e => !filteredSet.has(e.path))].slice(0, RECENT_CHANGES_LIMIT))
-        }
         // Debounced dashboard refresh on file changes
         if (dashboardRefetchTimerRef.current) clearTimeout(dashboardRefetchTimerRef.current)
         dashboardRefetchTimerRef.current = setTimeout(() => { loadDashboard(); loadLinkHealth() }, 2000)
-        // External change detection — update any open tab whose file changed
-        const pathSet = new Set(paths)
-        const activeId_ = activeIdRef.current
-        for (const tab of tabsRef.current) {
-          if (!tab.file || !pathSet.has(tab.file.path)) continue
-          const isActive = tab.id === activeId_
-          if (isActive && tab.isEditing) {
-            updateTabById(tab.id, { externallyChanged: true })
-          } else {
-            api.readFile(tab.file.path)
-              .then(d => updateTabById(tab.id, { content: d.content || '', externallyChanged: false }))
-              .catch(err => updateTabById(tab.id, { content: formatReadError(err) }))
-          }
-        }
+        paths.forEach(checkChangedPath)
       }
     }).then(fn => { if (unmounted) fn(); else ref.current = fn })
     return () => { unmounted = true; ref.current?.() }
   }, [])
 
-  useEffect(() => {
-    const handle = (e) => {
-      const key = resolveKey(e.key)
-      const mod = e.metaKey || e.ctrlKey
-      if (mod && key === 'b') { e.preventDefault(); toggleSidebar() }
-      else if (mod && e.shiftKey && key === 'l') { e.preventDefault(); setTheme(t => t === 'dark' ? 'light' : 'dark') }
-      else if (mod && key >= '1' && key <= '9') {
-        const idx = parseInt(key) - 1
-        if (idx < projects.length && projects[idx].path !== rootPath) { e.preventDefault(); switchProject(projects[idx].path) }
-      }
-      else if (e.key === '?' && !e.target?.matches('input,textarea,[contenteditable]')) { e.preventDefault(); setAboutOpen(a => !a) }
-      else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
-      else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
-      else if (mod && key === 'f' && activeFocusRef.current === 'viewer' && selectedFileRef.current && !isEditingRef.current) { e.preventDefault(); openSearchRef.current?.() }
-      else if (mod && key === 'w') {
-        // Tab-aware close: shut the active tab if one is open, otherwise quit the app.
-        e.preventDefault()
-        if (activeIdRef.current) handleCloseTabRef.current?.(activeIdRef.current)
-        else getCurrentWindow().close()
-      }
-      else if (mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        const t = e.target
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-        e.preventDefault()
-        switchTabRelativeRef.current?.(e.key === 'ArrowLeft' ? -1 : 1)
-      }
-      else if (mod && (e.key === '[' || e.key === ']' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        const t = e.target
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-        e.preventDefault()
-        if (e.key === '[' || e.key === 'ArrowLeft') goBackRef.current?.(); else goForwardRef.current?.()
-      }
-      else if (activeFocusRef.current === 'viewer' && handleViewerKeyRef.current?.(e)) { /* handled */ }
+  const handleKey = (e) => {
+    const key = resolveKey(e.key)
+    const mod = e.metaKey || e.ctrlKey
+    if (mod && key === 'b') { e.preventDefault(); toggleSidebar() }
+    else if (mod && e.shiftKey && key === 'l') { e.preventDefault(); setTheme(t => t === 'dark' ? 'light' : 'dark') }
+    else if (mod && key >= '1' && key <= '9') {
+      const idx = parseInt(key) - 1
+      if (idx < projects.length && projects[idx].path !== rootPath) { e.preventDefault(); requestSwitch(projects[idx].path) }
     }
+    else if (mod && key === 's') {
+      // The editor's text area saves by itself; this covers preview and the rest.
+      if (!e.defaultPrevented) { e.preventDefault(); saveFile() }
+    }
+    else if (e.key === '?' && !e.target?.matches?.('input,textarea,[contenteditable]')) { e.preventDefault(); setAboutOpen(a => !a) }
+    else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
+    else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
+    else if (mod && key === 'f' && activeFocusRef.current === 'viewer' && selectedFileRef.current && !findTab(activeIdRef.current)?.isEditing) { e.preventDefault(); openSearchRef.current?.() }
+    else if (mod && key === 'w') {
+      // Tab-aware close: shut the active tab if one is open, otherwise quit the app.
+      e.preventDefault()
+      if (activeIdRef.current) handleCloseTab(activeIdRef.current)
+      else getCurrentWindow().close()
+    }
+    else if (mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      const t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      e.preventDefault()
+      switchTabRelative(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    else if (mod && (e.key === '[' || e.key === ']' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      const t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      e.preventDefault()
+      if (e.key === '[' || e.key === 'ArrowLeft') goBack(); else goForward()
+    }
+    else if (activeFocusRef.current === 'viewer' && handleViewerKeyRef.current?.(e)) { /* handled */ }
+  }
+  handleKeyRef.current = handleKey
+  useEffect(() => {
+    const handle = (e) => handleKeyRef.current(e)
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [toggleSidebar, projects, rootPath, switchProject, refreshAll])
+  }, [])
 
   const isMd = selectedFile?.name.split('.').pop() === 'md'
   const gitDirty = !!(selectedFile && gitInfo.filesByAbs.has(selectedFile.path))
@@ -781,39 +899,39 @@ function App() {
 
   const handlePickFolder = async () => {
     const path = await api.pickFolder()
-    if (path) await switchProject(path)
+    if (path) await requestSwitch(path)
   }
 
-  const openErrorNotice = openErrors.length > 0 && (
+  const noticeBox = notices.length > 0 && (
     <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
       <div style={{ fontSize:'12px', color:'var(--text)', lineHeight:1.6, wordBreak:'break-all' }}>
-        {openErrors.map(msg => <div key={msg}>{msg}</div>)}
+        {notices.map(msg => <div key={msg}>{msg}</div>)}
       </div>
-      <button onClick={() => setOpenErrors([])} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'2px 8px', borderRadius:'4px', fontSize:'11px', fontFamily:FONT_UI, flexShrink:0 }}>닫기</button>
+      <button onClick={() => setNotices([])} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'2px 8px', borderRadius:'4px', fontSize:'11px', fontFamily:FONT_UI, flexShrink:0 }}>Close</button>
     </div>
   )
 
   if (!rootReady) {
     return (<>
-      {openErrorNotice}
-      <NoRootScreen projects={projects} onOpen={switchProject} onPick={handlePickFolder} onProjectsChange={setProjects} />
+      {noticeBox}
+      <NoRootScreen projects={projects} onOpen={requestSwitch} onPick={handlePickFolder} onProjectsChange={setProjects} />
     </>)
   }
 
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
-      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
-      {openErrorNotice}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} onOpenLink={url => api.openExternal(url).catch(e => notify(`Couldn't open ${url} (${e})`))} />}
+      {noticeBox}
 
       {pendingAction && (
         <div style={{ position:'fixed', inset:0, background:'rgba(26,22,18,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-          <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
+          <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} style={{ outline:'none', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
             <p style={{ marginBottom:'20px', color:'var(--text)', fontSize:'14px' }}>저장하지 않은 변경사항이 있습니다.</p>
             <div style={{ display:'flex', gap:'8px', justifyContent:'center' }}>
-              <button onClick={handleUnsavedSave} style={{ background:'var(--accent-sub)', border:'1px solid var(--accent)', color:'var(--accent)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>저장</button>
-              <button onClick={handleUnsavedDiscard} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>버리기</button>
-              <button onClick={() => setPendingAction(null)} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>취소</button>
+              <button onClick={() => resolveDialog(true)} style={{ background:'var(--accent-sub)', border:'1px solid var(--accent)', color:'var(--accent)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>저장</button>
+              <button onClick={() => resolveDialog(false)} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>버리기</button>
+              <button onClick={cancelDialog} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>취소</button>
             </div>
           </div>
         </div>
@@ -821,7 +939,7 @@ function App() {
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} />
         </div>
 
         {sidebarVisible && (
@@ -847,7 +965,7 @@ function App() {
           )}
           {selectedFile ? (
             <div style={{ flex:1, minWidth:'40%', overflow:'hidden' }}>
-              <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={fileContent} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
+              <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={active.error ?? fileContent} readOnly={!!(active.error || active.loading)} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
             </div>
           ) : (
             <div style={{ flex:1, display:'flex', flexDirection:'column', overflow:'hidden' }}>
@@ -876,7 +994,7 @@ function App() {
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:'8px', flexShrink:0 }}>
           {projects.length > 1 && (
-            <ProjectDropdown projects={projects} currentPath={rootPath} onSelect={switchProject} />
+            <ProjectDropdown projects={projects} currentPath={rootPath} onSelect={requestSwitch} />
           )}
           <button onClick={handlePickFolder} title="Add project"
             onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}

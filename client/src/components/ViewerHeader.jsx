@@ -13,7 +13,7 @@ const ViewerHeader = ({
   selectedFile, langBadge, skipHighlight, isDirty, isEditing, isMd, mdTab, onMdTabChange,
   externallyChanged, onReload, diffMode, diffSideBySide, onToggleSideBySide,
   gitDirty, onEnterDiff, onExitDiff, onEnterEdit, onExitEdit, onSave,
-  copied, onCopy, lineCount, onClose, onBack, onForward, canBack, canForward,
+  copied, onCopy, lineCount, onClose, onBack, onForward, canBack, canForward, readOnly,
 }) => (
   <>
   <div style={{ height:'34px', minHeight:'34px', borderBottom:'1px solid var(--border)', display:'flex', alignItems:'center', padding:'0 16px', gap:'16px', flexShrink:0 }}>
@@ -71,10 +71,10 @@ const ViewerHeader = ({
               onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.borderColor='var(--border)'; e.currentTarget.style.color='var(--muted)' }}
               style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', fontSize:'11px', padding:'2px 8px', borderRadius:'4px', fontFamily:FONT_UI, transition:'all 150ms' }}>D Diff</button>
           )}
-          <button onClick={onEnterEdit}
+          {!readOnly && <button onClick={onEnterEdit}
             onMouseEnter={e => { e.currentTarget.style.background='var(--surface-2)'; e.currentTarget.style.borderColor='var(--accent)'; e.currentTarget.style.color='var(--text)' }}
             onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.borderColor='var(--border)'; e.currentTarget.style.color='var(--muted)' }}
-            style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', fontSize:'11px', padding:'2px 8px', borderRadius:'4px', fontFamily:FONT_UI, transition:'all 150ms' }}>E Edit</button>
+            style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', fontSize:'11px', padding:'2px 8px', borderRadius:'4px', fontFamily:FONT_UI, transition:'all 150ms' }}>E Edit</button>}
         </>
       )}
       <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', minWidth:'52px', textAlign:'right' }}>{lineCount} lines</span>

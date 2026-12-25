@@ -5,7 +5,9 @@ import ExplorerNameInput from './ExplorerNameInput'
 import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
 import { resolveKey, FONT_MONO, FONT_SERIF } from '../constants'
 
-const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo }) => {
+const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
+  // Ask about unsaved tabs before a path goes away; false means don't.
+  onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError }) => {
   const [rootItems, setRootItems]           = useState([])
   const [expandedDirs, setExpandedDirs]     = useState(new Set())
   const [childrenCache, setChildrenCache]   = useState({})
@@ -129,6 +131,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
   const handleNamingSubmit = async (e) => {
     e.preventDefault()
     if (!naming.value) { setNaming({ active:false }); return }
+    // Once the unsaved-changes dialog has taken focus the input is gone.
+    let asked = false
     try {
       if (naming.type === 'file' || naming.type === 'dir') {
         await api.createItem(naming.parentPath + '/' + naming.value, naming.type === 'dir')
@@ -141,7 +145,13 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
         }
       } else if (naming.type === 'rename') {
         const parentPath = parentPathOf(naming.oldPath)
-        await api.renameItem(naming.oldPath, parentPath + '/' + naming.value)
+        const newPath = parentPath + '/' + naming.value
+        if (newPath === naming.oldPath) { setNaming({ active:false }); return }
+        const go = await onBeforePathChange(naming.oldPath)
+        if (!go) { setNaming({ active:false }); return }
+        asked = !!go.asked
+        await api.renameItem(naming.oldPath, newPath)
+        onPathRenamed?.(naming.oldPath, newPath, !!go.discard)
         if (parentPath !== rootPathRef.current) {
           const data = await api.listFiles(parentPath)
           setChildrenCache(prev => ({ ...prev, [parentPath]: data.items || [] }))
@@ -150,15 +160,21 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
         }
       }
       setNaming({ active:false })
-    } catch (err) { console.error('Action failed:', err) }
+    } catch (err) {
+      if (asked) onError?.(`Couldn't rename: ${err}`)
+      else setNaming(prev => ({ ...prev, error: String(err) }))
+    }
   }
 
   const handleDelete = useCallback(async () => {
     const item = visibleItems[selectedIndex]
     if (!item) return
-    if (!window.confirm(`Delete ${item.name}?`)) return
+    // The dialog plugin makes window.confirm asynchronous.
+    if (!await window.confirm(`Move ${item.name} to Trash?`)) return
     try {
+      if (!await onBeforePathChange(item.path)) return
       await api.deleteItem(item.path)
+      onPathRemoved?.(item.path)
       // Only close viewer if the deleted file was the one being viewed
       if (activeFilePath === item.path) onFileSelect(null)
       const parentPath = parentPathOf(item.path)
@@ -170,8 +186,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
       }
       // Move selection up if we were at the end
       if (selectedIndex >= visibleItems.length - 1) setSelectedIndex(Math.max(0, selectedIndex - 1))
-    } catch (err) { console.error('Delete failed:', err) }
-  }, [visibleItems, selectedIndex, onFileSelect, fetchRoot, activeFilePath])
+    } catch (err) { onError?.(`Couldn't delete ${item.name}: ${err}`) }
+  }, [visibleItems, selectedIndex, onFileSelect, fetchRoot, activeFilePath, onBeforePathChange, onPathRemoved, onError])
 
   const copyPath = useCallback(() => {
     const item = visibleItems[selectedIndex]
@@ -233,7 +249,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
   const renderInput = (depth) => (
     <ExplorerNameInput
       inputRef={inputRef} depth={depth} value={naming.value}
-      onChange={value => setNaming(prev => ({ ...prev, value }))}
+      onChange={value => setNaming(prev => ({ ...prev, value, error: '' }))} error={naming.error}
       onSubmit={handleNamingSubmit} onCancel={cancelNaming}
     />
   )

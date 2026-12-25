@@ -1,6 +1,8 @@
+use crate::constants::is_broad_root;
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::watcher;
+use notify::RecursiveMode;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
 
@@ -29,18 +31,26 @@ pub fn set_root_internal(
 
     // Reset graph synchronously so stale data from the previous project is
     // never observable before the background build finishes.
+    // A home-sized folder is neither indexed nor watched below its top level.
+    let broad = is_broad_root(&canonical);
     let graph = state.link_graph.clone();
-    graph.set_root(Some(canonical.clone()));
+    graph.set_root((!broad).then(|| canonical.clone()));
 
     *w = Some(watcher::spawn_watcher(
         canonical.clone(),
         app.clone(),
         graph.clone(),
+        if broad {
+            RecursiveMode::NonRecursive
+        } else {
+            RecursiveMode::Recursive
+        },
     )?);
 
     // Background: walk project, parse md files, populate graph.
     let root_for_event = canonical.to_string_lossy().into_owned();
     std::thread::spawn(move || {
+        // Returns at once when the graph has no root.
         graph.build_sync();
         let _ = app.emit("link-index-ready", root_for_event);
     });

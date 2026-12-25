@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   setTree()
   Object.assign(navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } })
-  window.confirm = vi.fn(() => true)
+  window.confirm = vi.fn(() => Promise.resolve(true))
 })
 
 describe('FileExplorer listing', () => {
@@ -206,9 +206,9 @@ describe('FileExplorer create / rename / delete', () => {
   })
   it('d asks for confirmation; declining does nothing', async () => {
     await mount()
-    window.confirm = vi.fn(() => false)
+    window.confirm = vi.fn(() => Promise.resolve(false))
     key('d')
-    expect(window.confirm).toHaveBeenCalledWith('Delete src?')
+    expect(window.confirm).toHaveBeenCalledWith('Move src to Trash?')
     expect(api.deleteItem).not.toHaveBeenCalled()
   })
   it('d deletes the selected item, closes the viewer if it was open, moves selection up at the end', async () => {
@@ -306,5 +306,38 @@ describe('FileExplorer git decorations', () => {
     await mount({ activeFilePath: `${ROOT}/a.md` })
     const dot = screen.getByText('a.md').closest('[draggable]').querySelector('span[style*="border-radius: 50%"]')
     expect(dot).toBeTruthy()
+  })
+})
+
+describe('FileExplorer asynchronous delete confirm', () => {
+  it('does not delete before the answer, nor after a no', async () => {
+    let answer
+    window.confirm = vi.fn(() => new Promise(r => { answer = r }))
+    await mount()
+    key('d')
+    await act(async () => {})
+    expect(api.deleteItem).not.toHaveBeenCalled()
+    await act(async () => { answer(false) })
+    expect(api.deleteItem).not.toHaveBeenCalled()
+  })
+  it('reports a delete that fails', async () => {
+    api.deleteItem.mockImplementationOnce(() => Promise.reject('Couldn\'t move to Trash'))
+    const onError = vi.fn()
+    await mount({ onError })
+    key('d')
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining('Trash')))
+  })
+})
+
+describe('FileExplorer name errors', () => {
+  it('keeps the input and shows why the name was refused', async () => {
+    api.createItem.mockImplementationOnce(() => Promise.reject('A file or folder with that name already exists'))
+    await mount()
+    key('a')
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: 'a.md' } })
+    fireEvent.submit(input.closest('form'))
+    expect(await screen.findByText(/already exists/)).toBeTruthy()
+    expect(screen.getByRole('textbox').value).toBe('a.md')
   })
 })

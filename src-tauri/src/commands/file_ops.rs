@@ -1,4 +1,4 @@
-use crate::constants::IGNORED;
+use crate::constants::{is_broad_root, IGNORED};
 use crate::error::AppError;
 use crate::state::AppState;
 use base64::Engine;
@@ -199,26 +199,67 @@ pub fn create_item(
 ) -> Result<(), AppError> {
     let root = state.get_root()?;
     let validated = validate_new_path(&root, &path)?;
-    if is_directory {
-        std::fs::create_dir_all(validated)?;
+    create(&validated, is_directory)
+}
+
+/// Never touches something that is already there.
+fn create(path: &Path, is_directory: bool) -> Result<(), AppError> {
+    let made = if is_directory {
+        std::fs::create_dir(path)
     } else {
-        std::fs::write(validated, "")?;
+        std::fs::File::create_new(path).map(drop)
+    };
+    made.map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => AppError::AlreadyExists,
+        _ => e.into(),
+    })
+}
+
+/// Whether the folder has an entry spelled exactly like `path`.
+fn is_listed(path: &Path) -> std::io::Result<bool> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(true);
+    };
+    for entry in std::fs::read_dir(parent)? {
+        if entry?.file_name() == name {
+            return Ok(true);
+        }
     }
-    Ok(())
+    Ok(false)
+}
+
+#[cfg(unix)]
+fn same_item(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.symlink_metadata(), b.symlink_metadata()) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_item(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Move to the system Trash. A link is moved itself, never its target.
+fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    // The default asks Finder over AppleScript, which needs its own permission.
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx.delete(path)
 }
 
 #[tauri::command]
 pub fn delete_item(path: String, state: State<AppState>) -> Result<(), AppError> {
     let root = state.get_root()?;
     let validated = validate_link_aware(&root, &path)?;
-    // symlink_metadata does not follow links: a link is removed itself, never its target.
-    let meta = std::fs::symlink_metadata(&validated)?;
-    if meta.is_dir() {
-        std::fs::remove_dir_all(validated)?;
-    } else {
-        std::fs::remove_file(validated)?;
-    }
-    Ok(())
+    move_to_trash(&validated).map_err(|e| AppError::Trash(e.to_string()))
 }
 
 #[tauri::command]
@@ -230,7 +271,16 @@ pub fn rename_item(
     let root = state.get_root()?;
     let validated_old = validate_path(&root, &old_path, false)?;
     let validated_new = validate_new_path(&root, &new_path)?;
-    std::fs::rename(validated_old, validated_new)?;
+    rename(&validated_old, &validated_new)
+}
+
+/// Refuses an existing target. A target that resolves to the source without
+/// being listed under that name (only case or NFC/NFD differ) is the source.
+fn rename(from: &Path, to: &Path) -> Result<(), AppError> {
+    if to.symlink_metadata().is_ok() && (is_listed(to)? || !same_item(from, to)) {
+        return Err(AppError::AlreadyExists);
+    }
+    std::fs::rename(from, to)?;
     Ok(())
 }
 
@@ -242,6 +292,8 @@ pub struct AllFilesListing {
     pub root_path: String,
     pub files: Vec<FileEntry>,
     pub total_folders: u32,
+    /// Only the top level was listed because the folder is too large.
+    pub shallow: bool,
 }
 
 fn walk_dir(
@@ -290,11 +342,14 @@ pub fn list_all_files(state: State<AppState>) -> Result<AllFilesListing, AppErro
     let canonical_root = root.canonicalize().map_err(|_| AppError::AccessDenied)?;
     let mut files = Vec::new();
     let mut total_folders: u32 = 0;
-    walk_dir(&canonical_root, &mut files, &mut total_folders, 0);
+    let shallow = is_broad_root(&canonical_root);
+    let depth = if shallow { MAX_WALK_DEPTH - 1 } else { 0 };
+    walk_dir(&canonical_root, &mut files, &mut total_folders, depth);
     Ok(AllFilesListing {
         root_path: canonical_root.to_string_lossy().into_owned(),
         files,
         total_folders,
+        shallow,
     })
 }
 
@@ -388,5 +443,93 @@ mod tests {
         std::fs::write(&outside, "x").unwrap();
         assert!(validate_link_aware(&root, outside.to_str().unwrap()).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn entry_names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn create_never_touches_an_existing_entry() {
+        let d = tmpdir("create");
+        std::fs::write(d.join("a.md"), "keep").unwrap();
+        std::fs::create_dir(d.join("sub")).unwrap();
+        assert!(create(&d.join("a.md"), false).is_err());
+        assert!(create(&d.join("sub"), true).is_err());
+        assert!(create(&d.join("sub"), false).is_err());
+        assert_eq!(std::fs::read_to_string(d.join("a.md")).unwrap(), "keep");
+        create(&d.join("new.md"), false).unwrap();
+        create(&d.join("newdir"), true).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rename_refuses_an_existing_target() {
+        let d = tmpdir("rename");
+        std::fs::write(d.join("a.md"), "a").unwrap();
+        std::fs::write(d.join("b.md"), "b").unwrap();
+        std::fs::create_dir(d.join("empty")).unwrap();
+        std::fs::create_dir(d.join("other")).unwrap();
+        assert!(rename(&d.join("a.md"), &d.join("b.md")).is_err());
+        assert!(rename(&d.join("other"), &d.join("empty")).is_err());
+        assert_eq!(std::fs::read_to_string(d.join("b.md")).unwrap(), "b");
+        assert_eq!(std::fs::read_to_string(d.join("a.md")).unwrap(), "a");
+        rename(&d.join("a.md"), &d.join("c.md")).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_refuses_links_to_the_source() {
+        let d = tmpdir("rename-link");
+        std::fs::write(d.join("a.md"), "a").unwrap();
+        std::fs::hard_link(d.join("a.md"), d.join("hard.md")).unwrap();
+        std::os::unix::fs::symlink(d.join("a.md"), d.join("soft.md")).unwrap();
+        assert!(rename(&d.join("a.md"), &d.join("hard.md")).is_err());
+        assert!(rename(&d.join("a.md"), &d.join("soft.md")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Case and NFC/NFD spellings name the same entry on macOS.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn rename_allows_changing_only_case_or_normalization() {
+        let d = tmpdir("rename-case");
+        std::fs::write(d.join("a.md"), "a").unwrap();
+        rename(&d.join("a.md"), &d.join("A.md")).unwrap();
+        assert_eq!(entry_names(&d), ["A.md"]);
+        let (nfc, nfd) = ("\u{D55C}.md", "\u{1112}\u{1161}\u{11AB}.md");
+        rename(&d.join("A.md"), &d.join(nfc)).unwrap();
+        rename(&d.join(nfc), &d.join(nfd)).unwrap();
+        assert_eq!(entry_names(&d), [nfd]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Puts real items in the Trash, so it only runs when asked:
+    // VIBE_TRASH_TEST_DIR=<scratch folder> cargo test trash -- --ignored
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn trash_moves_files_folders_and_links_themselves() {
+        let d = PathBuf::from(std::env::var("VIBE_TRASH_TEST_DIR").unwrap());
+        let target = d.join("vibe-trash-check-target.md");
+        let file = d.join("vibe-trash-check-file.md");
+        let folder = d.join("vibe-trash-check-folder");
+        let link = d.join("vibe-trash-check-link.md");
+        std::fs::write(&target, "stays").unwrap();
+        std::fs::write(&file, "x").unwrap();
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        for item in [&file, &folder, &link] {
+            move_to_trash(item).unwrap();
+            assert!(item.symlink_metadata().is_err());
+        }
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "stays");
+        assert!(move_to_trash(&d.join("missing")).is_err());
     }
 }
