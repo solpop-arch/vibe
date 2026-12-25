@@ -8,6 +8,9 @@
 - A file changed on disk while you edit it is announced on its own line with a Load from disk button (replaces the small header label and the L key); a deleted file says so.
 - Delete in the file tree is ⌘⌫; the D key no longer deletes.
 - A file that can't be read gets its own screen with Try again and Copy path instead of showing the error as its text.
+- Right-click the file tree for a menu: new file or folder, rename, copy path, copy relative path and Move to Trash. The menu keeps the keyboard while it is open and stays on screen at the window's edge.
+- ← and → close and open folders in the file tree. A changed file shows a small dot that moves up to its folder when the folder is closed.
+- Copying a path now says so for a moment; a failed copy stays until you close it.
 
 ### Added
 - Open files directly — `open -a vibe <file or folder>` on macOS and `vibe <file>` on first launch; a file outside the current project switches to the deepest registered project holding it (else its folder), after asking about unsaved tabs

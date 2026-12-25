@@ -1,17 +1,57 @@
 // @vitest-environment jsdom
 import { it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import ExplorerMenu from './ExplorerMenu'
+
+const twoItems = (first, second) => [{ label:'New file', action:first }, { label:'New folder', action:second }]
 
 it('runs the selected menu action with the keyboard', () => {
   const first = vi.fn()
   const second = vi.fn()
   const close = vi.fn()
-  render(<ExplorerMenu x={0} y={0} onClose={close} items={[{ label:'New file', action:first }, { label:'New folder', action:second }]} />)
+  render(<ExplorerMenu x={0} y={0} onClose={close} items={twoItems(first, second)} />)
   expect(screen.getByRole('menu')).toBeTruthy()
   fireEvent.keyDown(window, { key:'ArrowDown' })
   fireEvent.keyDown(window, { key:'Enter' })
   expect(second).toHaveBeenCalledOnce()
   expect(first).not.toHaveBeenCalled()
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('does not run an action on a key still held down', () => {
+  const first = vi.fn()
+  const close = vi.fn()
+  render(<ExplorerMenu x={0} y={0} onClose={close} items={twoItems(first, vi.fn())} />)
+  fireEvent.keyDown(window, { key:'Enter', repeat:true })
+  expect(first).not.toHaveBeenCalled()
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.getByRole('menu')).toBeTruthy()
+})
+
+it('closes on Escape and on a press outside', () => {
+  const close = vi.fn()
+  const first = render(<ExplorerMenu x={0} y={0} onClose={close} items={twoItems(vi.fn(), vi.fn())} />)
+  fireEvent.keyDown(window, { key:'Escape' })
+  expect(close).toHaveBeenCalledOnce()
+  first.unmount()
+
+  const second = render(<ExplorerMenu x={0} y={0} onClose={close} items={twoItems(vi.fn(), vi.fn())} />)
+  fireEvent.pointerDown(document.body)
+  expect(close).toHaveBeenCalledTimes(2)
+  second.unmount()
+})
+
+it('stays inside the window when opened at the bottom-right corner', async () => {
+  const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue({ width:190, height:200, top:0, left:0, right:190, bottom:200, x:0, y:0, toJSON() {} })
+  try {
+    render(<ExplorerMenu x={window.innerWidth - 4} y={window.innerHeight - 4} onClose={() => {}} items={twoItems(vi.fn(), vi.fn())} />)
+    const menu = screen.getByRole('menu')
+    await waitFor(() => {
+      expect(menu.style.left).toBe(`${window.innerWidth - 190}px`)
+      expect(menu.style.top).toBe(`${window.innerHeight - 200}px`)
+    })
+  } finally {
+    rect.mockRestore()
+  }
 })

@@ -6,6 +6,7 @@ import { render, fireEvent, act, cleanup } from '@testing-library/react'
 const api = vi.hoisted(() => ({
   setRoot: vi.fn(() => Promise.resolve()),
   listAllFiles: vi.fn(),
+  listFiles: vi.fn(),
   closeWindow: vi.fn(),
   pickFolder: vi.fn(() => Promise.resolve(null)),
   openExternal: vi.fn(() => Promise.resolve()),
@@ -17,7 +18,7 @@ vi.mock('./api', () => {
   return {
     getRoot: () => Promise.resolve('/r'), setRoot: api.setRoot, listAllFiles: api.listAllFiles,
     pickFolder: api.pickFolder, openExternal: api.openExternal,
-    listFiles: () => Promise.resolve({ currentPath: '/r', items: [{ path: '/r/a.md', name: 'a.md', isDirectory: false }] }),
+    listFiles: api.listFiles,
     readFile: () => Promise.resolve({ content: '# hello' }), getBacklinks: () => Promise.resolve([]),
     gitStatus: () => Promise.resolve({ isRepo: false }), getBrokenLinks: () => Promise.resolve([]),
     getOrphanDocs: () => Promise.resolve([]), getGraphData: () => Promise.resolve(null),
@@ -65,9 +66,7 @@ describe('shortcut list', () => {
   })
   // Wiring a new key into the app removes its `pending` mark and adds a press below.
   it('names the keys the app does not handle yet', () => {
-    expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([
-      'fold',
-    ])
+    expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([])
   })
 })
 
@@ -77,6 +76,7 @@ describe('the listed keys, pressed in the app', () => {
     localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/r', name: 'r' }, { path: '/s', name: 's' }]))
     api.setRoot.mockClear(); api.closeWindow.mockClear(); api.pickFolder.mockClear(); api.openExternal.mockClear()
     api.listAllFiles.mockReset().mockResolvedValue({ rootPath: '/r', files: [] })
+    api.listFiles.mockReset().mockResolvedValue({ currentPath: '/r', items: [{ path: '/r/a.md', name: 'a.md', isDirectory: false }] })
     window.confirm = vi.fn(() => false)
   })
   const start = async () => { const utils = render(<App />); await settle(); return utils }
@@ -136,6 +136,39 @@ describe('the listed keys, pressed in the app', () => {
     expect(utils.getAllByText('a.md')).toHaveLength(1)
     await press('closeTab')
     expect(api.closeWindow).toHaveBeenCalled()
+  })
+  it('closes and opens a folder with the arrow keys', async () => {
+    api.listFiles.mockImplementation(async (p) => {
+      if (!p) return { currentPath: '/r', items: [
+        { path: '/r/src', name: 'src', isDirectory: true },
+        { path: '/r/a.md', name: 'a.md', isDirectory: false },
+      ] }
+      if (p === '/r/src') return { currentPath: '/r/src', items: [{ path: '/r/src/x.md', name: 'x.md', isDirectory: false }] }
+      return { currentPath: p, items: [] }
+    })
+    const utils = await start()
+    const explorer = utils.getByLabelText('Switch project: r').closest('[tabindex="0"]')
+    act(() => explorer.focus())
+    expect(utils.getByRole('treeitem', { name: /src/ }).getAttribute('aria-expanded')).toBe('false')
+    await press('fold', 1)   // →
+    expect(await utils.findByRole('treeitem', { name: /x\.md/ })).toBeTruthy()
+    expect(utils.getByRole('treeitem', { name: /src/ }).getAttribute('aria-expanded')).toBe('true')
+    await press('fold')      // ←
+    expect(utils.getByRole('treeitem', { name: /src/ }).getAttribute('aria-expanded')).toBe('false')
+  })
+  it('keeps ⌘W from the tab while the explorer menu is open', async () => {
+    const utils = await start()
+    const explorer = utils.getByLabelText('Switch project: r').closest('[tabindex="0"]')
+    act(() => explorer.focus())
+    await press('open')
+    expect(utils.getAllByText('a.md').length).toBeGreaterThan(1)
+    fireEvent.contextMenu(utils.getByRole('treeitem', { name: /a\.md/ }), { clientX: 80, clientY: 80 })
+    expect(utils.getByRole('menu')).toBeTruthy()
+    await press('closeTab')
+    expect(utils.getAllByText('a.md').length).toBeGreaterThan(1)
+    expect(api.closeWindow).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'Escape' }); await settle()
+    expect(utils.queryByRole('menu')).toBeNull()
   })
 })
 

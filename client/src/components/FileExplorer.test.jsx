@@ -301,8 +301,8 @@ describe('FileExplorer git decorations', () => {
   it('marks externally changed files', async () => {
     await mount({ changedFiles: new Set([`${ROOT}/a.md`]) })
     const row = screen.getByText('a.md').closest('[draggable]')
-    expect(row.querySelector('span[style*="badge-pulse"]')).toBeTruthy()
-    expect(screen.getByText('b.js').closest('[draggable]').querySelector('span[style*="badge-pulse"]')).toBeNull()
+    expect(row.querySelector('[role="img"][aria-label="Changed"]')).toBeTruthy()
+    expect(screen.getByText('b.js').closest('[draggable]').querySelector('[role="img"][aria-label="Changed"]')).toBeNull()
   })
   it('marks the active file', async () => {
     await mount({ activeFilePath: `${ROOT}/a.md` })
@@ -438,4 +438,169 @@ it('exposes tree levels and selection on file rows', async () => {
   expect(folder.getAttribute('aria-selected')).toBe('true')
   expect(file.getAttribute('aria-level')).toBe('2')
   expect(file.hasAttribute('aria-expanded')).toBe(false)
+})
+
+const openMenu = (el) => fireEvent.contextMenu(el, { clientX: 120, clientY: 120 })
+const menuLabels = () => screen.getAllByRole('menuitem').map(m => m.firstChild.textContent)
+
+describe('Explorer context menu', () => {
+  it('selects the row it was opened on', async () => {
+    await mount()
+    openMenu(screen.getByText('b.js'))
+    expect(screen.getByRole('treeitem', { name:/b\.js/ }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('offers only the two new items on empty space and creates at the top folder', async () => {
+    await mount()
+    openMenu(screen.getByRole('tree', { name: 'Files' }))
+    expect(menuLabels()).toEqual(['New file', 'New folder'])
+    fireEvent.click(screen.getByRole('menuitem', { name:/New file/ }))
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: 'root.md' } })
+    fireEvent.submit(input.closest('form'))
+    await waitFor(() => expect(api.createItem).toHaveBeenCalledWith(`${ROOT}/root.md`, false))
+  })
+
+  it('closes on Escape and on an outside pointer, returning focus to the tree', async () => {
+    await mount()
+    const tree = screen.getByRole('tree', { name: 'Files' })
+    openMenu(screen.getByText('a.md'))
+    expect(screen.getByRole('menu')).toBeTruthy()
+    key('Escape')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(document.activeElement).toBe(tree)
+    openMenu(screen.getByText('a.md'))
+    fireEvent.pointerDown(document.body)
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(document.activeElement).toBe(tree)
+  })
+
+  it('does not rename with R while it is open', async () => {
+    await mount()
+    openMenu(screen.getByText('a.md'))
+    key('r')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('menu')).toBeTruthy()
+  })
+
+  it('does not act on a held Enter', async () => {
+    await mount()
+    openMenu(screen.getByText('a.md'))
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true })
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(await screen.findByRole('textbox')).toBeTruthy()
+  })
+
+  it('asks before moving to the Trash', async () => {
+    window.confirm = vi.fn(() => Promise.resolve(false))
+    await mount()
+    openMenu(screen.getByText('a.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name:/Move to Trash/ }))
+    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith('Move a.md to Trash?'))
+    expect(api.deleteItem).not.toHaveBeenCalled()
+    window.confirm = vi.fn(() => Promise.resolve(true))
+    openMenu(screen.getByText('a.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name:/Move to Trash/ }))
+    await waitFor(() => expect(api.deleteItem).toHaveBeenCalledWith(`${ROOT}/a.md`))
+  })
+
+  it('opens a focused rename field from the menu', async () => {
+    await mount()
+    openMenu(screen.getByText('a.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name:/Rename/ }))
+    const input = await screen.findByRole('textbox')
+    expect(input.value).toBe('a.md')
+    await waitFor(() => expect(document.activeElement).toBe(input))
+  })
+
+  it('opens a focused new-file field from the menu and leaves it open', async () => {
+    await mount()
+    openMenu(screen.getByText('src/'))
+    fireEvent.click(screen.getByRole('menuitem', { name:/New file/ }))
+    const input = await screen.findByRole('textbox')
+    await waitFor(() => expect(document.activeElement).toBe(input))
+    fireEvent.change(input, { target: { value: 'note.md' } })
+    expect(screen.getByRole('textbox')).toBeTruthy()
+  })
+})
+
+describe('Explorer copies paths', () => {
+  it('says so when the selected path is copied', async () => {
+    const onNotice = vi.fn()
+    await mount({ onNotice })
+    key('ArrowDown'); key('ArrowDown')   // a.md
+    key('c')
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${ROOT}/a.md`))
+    expect(onNotice).toHaveBeenCalledWith('Path copied')
+  })
+
+  it('copies a subfolder file relative to the project', async () => {
+    const onNotice = vi.fn()
+    await mount({ onNotice })
+    fireEvent.click(screen.getByText('src/'))
+    await screen.findByText('main.js')
+    openMenu(screen.getByText('main.js'))
+    fireEvent.click(screen.getByRole('menuitem', { name:/Copy relative path/ }))
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('src/main.js'))
+    expect(onNotice).toHaveBeenCalledWith('Relative path copied')
+  })
+
+  it('says it could not copy the path when the clipboard refuses', async () => {
+    navigator.clipboard.writeText.mockRejectedValueOnce('denied')
+    const onError = vi.fn()
+    await mount({ onError })
+    key('c')
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("Couldn't copy the path."))
+  })
+})
+
+describe('Explorer changed dots and folder creation', () => {
+  it('moves a changed dot from a collapsed folder to the file when opened', async () => {
+    await mount({ changedFiles: new Set([`${ROOT}/src/main.js`]) })
+    expect(screen.getByRole('treeitem', { name:/src/ }).querySelector('[aria-label="Changed"]')).toBeTruthy()
+    key('ArrowRight')
+    await screen.findByText('main.js')
+    expect(screen.getByRole('treeitem', { name:/src/ }).querySelector('[aria-label="Changed"]')).toBeNull()
+    expect(screen.getByRole('treeitem', { name:/main\.js/ }).querySelector('[aria-label="Changed"]')).toBeTruthy()
+  })
+
+  it('opens a collapsed folder before showing the new-file field for A', async () => {
+    await mount()
+    expect(screen.getByRole('treeitem', { name:/src/ }).getAttribute('aria-expanded')).toBe('false')
+    key('a')
+    await screen.findByRole('textbox')
+    await screen.findByText('main.js')
+    expect(screen.getByRole('treeitem', { name:/src/ }).getAttribute('aria-expanded')).toBe('true')
+    const input = screen.getByRole('textbox')
+    expect(screen.getByText('src/').compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('only selects a created folder and does not open it', async () => {
+    api.createItem.mockImplementation(async (path, isDir) => {
+      tree[ROOT] = [...tree[ROOT], { name: 'newdir', path, isDirectory: isDir }]
+    })
+    const { props } = await mount()
+    key('ArrowDown'); key('ArrowDown')   // a.md
+    key('a', { shiftKey: true })
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: 'newdir' } })
+    fireEvent.submit(input.closest('form'))
+    await screen.findByRole('treeitem', { name:/newdir/ })
+    await waitFor(() => expect(screen.getByRole('treeitem', { name:/newdir/ }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getByRole('treeitem', { name:/newdir/ }).getAttribute('aria-expanded')).toBe('false')
+    expect(props.onFileSelect).not.toHaveBeenCalled()
+  })
+
+  it('puts aria-expanded on folders only', async () => {
+    await mount()
+    expect(screen.getByRole('treeitem', { name:/src/ }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('treeitem', { name:/a\.md/ }).hasAttribute('aria-expanded')).toBe(false)
+    key('ArrowRight')
+    await screen.findByText('main.js')
+    expect(screen.getByRole('treeitem', { name:/src/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('treeitem', { name:/main\.js/ }).hasAttribute('aria-expanded')).toBe(false)
+  })
 })

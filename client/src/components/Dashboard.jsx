@@ -35,7 +35,8 @@ function DocItem({ doc, gitInfo, isPinned, onTogglePin, onFileOpen, age, hideDir
         className={`dash-pin${isPinned ? ' pinned' : ''}`}
         onClick={e => { e.stopPropagation(); onTogglePin(doc.path) }}
         title={isPinned ? 'Unpin' : 'Pin'}
-        style={{ background:'none', border:'none', cursor:'pointer', padding:'0 2px', fontSize:'11px', flexShrink:0, lineHeight:1 }}>
+        aria-label={isPinned ? 'Unpin' : 'Pin'}
+        style={{ background:'none', border:'none', cursor:'pointer', padding:'0 2px', minWidth:'24px', minHeight:'24px', fontSize:'11px', flexShrink:0, lineHeight:1 }}>
         {isPinned ? '◆' : '◇'}
       </button>
       {badge && (
@@ -136,9 +137,10 @@ function ProjectDashboard({ data, recentChanges, brokenLinks, orphanDocs, graphD
           onClick={onRefresh}
           disabled={refreshing}
           title="Refresh"
+          aria-label="Refresh"
           onMouseEnter={e => { if (!refreshing) e.currentTarget.style.background = 'var(--surface-2)' }}
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-          style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor: refreshing ? 'default' : 'pointer', padding:'6px', borderRadius:'6px', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, transition:'background 150ms ease-out' }}>
+          style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor: refreshing ? 'default' : 'pointer', padding:'4px', minWidth:'24px', minHeight:'24px', borderRadius:'6px', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, transition:'background 150ms ease-out' }}>
           {justRefreshed ? (
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="20 6 9 17 4 12"/>

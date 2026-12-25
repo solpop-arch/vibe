@@ -12,7 +12,7 @@ export default function ExplorerMenu({ x, y, items, onClose }) {
       e.stopImmediatePropagation()
       if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % items.length) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i + items.length - 1) % items.length) }
-      else if (e.key === 'Enter') { e.preventDefault(); items[index].action(); onClose() }
+      else if (e.key === 'Enter') { e.preventDefault(); if (e.repeat) return; items[index].action(); onClose() }
       else if (e.key === 'Escape') { e.preventDefault(); onClose() }
     }
     const outside = e => { if (!ref.current?.contains(e.target)) onClose() }

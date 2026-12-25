@@ -19,7 +19,7 @@ export function quickOpenItems({ files, rootPath, gitFiles, openPaths }) {
       hint: openPaths?.has(f.path) ? 'open' : '',
       mark: (
         <span title={state ? gitStateLabel(state) : undefined} aria-label={state ? gitStateLabel(state) : undefined}
-          style={{ width:'8px', flexShrink:0, fontFamily:FONT_MONO, fontSize:'9px', color:badge?.color }}>{badge?.glyph}</span>
+          style={{ width:'8px', flexShrink:0, fontFamily:FONT_MONO, fontSize:'11px', color:badge?.color }}>{badge?.glyph}</span>
       ),
     }
   })

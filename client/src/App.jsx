@@ -94,7 +94,7 @@ function App() {
 
   const [rootReady, setRootReady]               = useState(false)
   const [rootChecked, setRootChecked]           = useState(false)
-  const [notices, setNotices]                   = useState([])
+  const [notices, setNotices]                   = useState([])  // { text, kind: 'error' | 'info' }
   const [tabs, setTabs]                         = useState([])
   const [activeId, setActiveId]                 = useState(null)
   const [pendingAction, setPendingAction]       = useState(null)
@@ -153,8 +153,22 @@ function App() {
   }, [])
   const activate = useCallback((id) => { activeIdRef.current = id; setActiveId(id) }, [])
   const showDialog = useCallback((action) => { pendingActionRef.current = action; setPendingAction(action) }, [])
-  const notify = useCallback((msg) => setNotices(list => list.includes(msg) ? list : [...list, msg]), [])
-  const notifyCopy = useCallback((msg) => { notify(msg); setTimeout(() => setNotices(list => list.filter(item => item !== msg)), 2500) }, [notify])
+  const notify = useCallback((msg) => setNotices(list => list.some(n => n.text === msg) ? list : [...list, { text: msg, kind: 'error' }]), [])
+  // A copy is a quiet, short-lived note. Copying the same thing again starts its
+  // time over, so it stays as long as the user keeps pressing.
+  const copyTimersRef = useRef(new Map())
+  const notifyCopy = useCallback((msg) => {
+    setNotices(list => list.some(n => n.text === msg) ? list : [...list, { text: msg, kind: 'info' }])
+    clearTimeout(copyTimersRef.current.get(msg))
+    copyTimersRef.current.set(msg, setTimeout(() => {
+      copyTimersRef.current.delete(msg)
+      setNotices(list => list.filter(n => !(n.text === msg && n.kind === 'info')))
+    }, 2500))
+  }, [])
+  useEffect(() => () => {
+    copyTimersRef.current.forEach(clearTimeout)
+    copyTimersRef.current.clear()
+  }, [])
   const commitQuestions = (list) => { questionsRef.current = list; setQuestions(list) }
   // Our own dialog rather than window.confirm: Enter must land on Cancel.
   const ask = useCallback((message, ok) => new Promise(resolve => {
@@ -1232,10 +1246,11 @@ function App() {
   }, [shownText])
   const statusBranch = !sidebarVisible && gitInfo.isRepo ? (gitInfo.branch || '(detached)') : null
 
+  const noticeHasError = notices.some(n => n.kind === 'error')
   const noticeBox = notices.length > 0 && (
-    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:`1px solid ${notices.every(msg => msg === 'Path copied' || msg === 'Relative path copied') ? 'var(--border)' : 'var(--error)'}`, borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
+    <div role={noticeHasError ? 'alert' : 'status'} style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:`1px solid ${noticeHasError ? 'var(--error)' : 'var(--border)'}`, borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
       <div style={{ fontSize:'12px', color:'var(--text)', lineHeight:1.6, wordBreak:'break-all' }}>
-        {notices.map(msg => <div key={msg}>{msg}</div>)}
+        {notices.map(n => <div key={n.text}>{n.text}</div>)}
       </div>
       <button onClick={() => setNotices([])} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'2px 8px', borderRadius:'4px', fontSize:'11px', fontFamily:FONT_UI, flexShrink:0 }}>Close</button>
     </div>

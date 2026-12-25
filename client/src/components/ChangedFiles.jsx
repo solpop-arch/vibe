@@ -19,7 +19,7 @@ export function buildChangedList(gitInfo, recentChanges, fileTimes) {
 
 const rowStyle = { display:'flex', alignItems:'center', gap:'8px', padding:'5px 8px' }
 const ageStyle = { fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flexShrink:0 }
-const moreStyle = { ...rowStyle, background:'none', border:'none', cursor:'pointer', textAlign:'left', fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)' }
+const moreStyle = { ...rowStyle, background:'none', border:'none', cursor:'pointer', textAlign:'left', fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', minWidth:'24px', minHeight:'24px' }
 
 // Rows are one stop for Tab; ↑↓ Home End move between them and Enter opens.
 // The keys stay here: the file tree listens on window for the same ones.

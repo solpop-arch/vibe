@@ -3,6 +3,7 @@
 // a file changed under an editor, deleting, and a file that can't be read.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react'
+import { computeAccessibleName } from 'dom-accessibility-api'
 import * as api from './api'
 import App from './App'
 
@@ -306,5 +307,74 @@ describe('a file that cannot be read', () => {
     await open()
     await change(A, 'readable now')
     expect(screen.getByText('readable now')).toBeTruthy()
+  })
+})
+
+describe('notices', () => {
+  const noticeFor = (text) => screen.getByText(text).closest('[role]')
+
+  it('shows a copy as a quiet status and a failed copy as an alert', async () => {
+    await open()
+    await focusTree()
+    fireEvent.keyDown(window, { key: 'c' })
+    await tick()
+    const info = noticeFor('Path copied')
+    expect(info.getAttribute('role')).toBe('status')
+    expect(info.style.border).toContain('var(--border)')
+    navigator.clipboard.writeText.mockRejectedValue('denied')
+    fireEvent.keyDown(window, { key: 'c' })
+    await tick()
+    const alert = noticeFor("Couldn't copy the path.")
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(alert.style.border).toContain('var(--error)')
+  })
+
+  it('starts the copy notice over on a second copy and leaves an error up', async () => {
+    await open()
+    await focusTree()
+    vi.useFakeTimers()
+    try {
+      fireEvent.keyDown(window, { key: 'c' })
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByText('Path copied')).toBeTruthy()
+      await act(async () => { vi.advanceTimersByTime(2000) })
+      fireEvent.keyDown(window, { key: 'c' })
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { vi.advanceTimersByTime(1500) })  // 3.5s after the first copy
+      expect(screen.getByText('Path copied')).toBeTruthy()
+      await act(async () => { vi.advanceTimersByTime(1100) })  // 4.6s after the first copy
+      expect(screen.queryByText('Path copied')).toBeNull()
+      navigator.clipboard.writeText.mockRejectedValue('denied')
+      fireEvent.keyDown(window, { key: 'c' })
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByText("Couldn't copy the path.")).toBeTruthy()
+      await act(async () => { vi.advanceTimersByTime(4000) })
+      expect(screen.getByText("Couldn't copy the path.")).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('pressable controls', () => {
+  it('gives every button on the screen a name that can be spoken', async () => {
+    await open()
+    const check = () => {
+      const buttons = screen.getAllByRole('button')
+      expect(buttons.length).toBeGreaterThan(0)
+      for (const b of buttons) expect(computeAccessibleName(b), b.outerHTML).toMatch(/\p{L}/u)
+    }
+    check()                                   // sidebar, tab bar and viewer header
+    await click(button('E Edit'))
+    check()                                   // Save and Exit in the header
+    await click(button('Exit'))
+    await press('quickOpen'); await tick()
+    check()                                   // file finder
+    await press('escape'); await tick()
+    await press('help'); await tick()
+    check()                                   // shortcuts panel
+    await press('escape'); await tick()
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /a\.md/ }), { clientX: 60, clientY: 60 })
+    check()                                   // explorer menu
   })
 })

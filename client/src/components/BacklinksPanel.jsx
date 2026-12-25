@@ -53,7 +53,7 @@ export default function BacklinksPanel({ path, rootPath, onLinkOpen }) {
         tabIndex={0}
         onClick={toggle}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }}
-        style={{ ...SECTION_LABEL, marginBottom: collapsed ? 0 : '10px', cursor:'pointer', display:'flex', alignItems:'center', gap:'6px', padding:'4px 0', userSelect:'none' }}
+        style={{ ...SECTION_LABEL, minWidth:'24px', minHeight:'24px', marginBottom: collapsed ? 0 : '10px', cursor:'pointer', display:'flex', alignItems:'center', gap:'6px', padding:'4px 0', userSelect:'none' }}
       >
         <span style={{ display:'inline-block', fontSize:'11px', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)', transition:'transform 150ms', opacity:0.7 }}>▼</span>
         <span>Backlinks ({backlinks.length})</span>
