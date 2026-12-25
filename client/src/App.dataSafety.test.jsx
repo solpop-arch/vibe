@@ -5,13 +5,14 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import * as api from './api'
 import App from './App'
 
-const win = vi.hoisted(() => ({ closeHandler: null, destroy: null, close: null }))
+const win = vi.hoisted(() => ({ closeHandler: null, focusHandler: null, destroy: null, close: null }))
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
     setTitle: vi.fn(),
     close: () => win.close(),
     destroy: () => win.destroy(),
     onCloseRequested: async (fn) => { win.closeHandler = fn; return () => {} },
+    onFocusChanged: async (fn) => { win.focusHandler = fn; return () => {} },
   }),
 }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0') }))
@@ -45,6 +46,7 @@ vi.mock('./components/FileViewer', () => ({
       <button onClick={p.onSave}>do-save</button>
       <button onClick={p.onExitEdit}>exit-edit</button>
       <button onClick={p.onReload}>reload</button>
+      <button onClick={() => p.onLinkOpen({ name: 'b.md', path: '/cur/b.md' })}>link-b</button>
       <button onClick={() => p.onViewTaskToggle?.(p.content.replace('[ ]', '[x]'), 1)}>tick-1</button>
       <button onClick={() => p.onViewTaskToggle?.(p.content.split('\n').map((l, i) => i === 1 ? l.replace('[ ]', '[x]') : l).join('\n'), 2)}>tick-2</button>
     </div>
@@ -54,7 +56,7 @@ vi.mock('./components/FileViewer', () => ({
 let disk, changed, queue, notify
 const file = (path) => ({ name: path.split('/').pop(), path })
 const A = '/cur/a.md', B = '/cur/b.md'
-const DIALOG = '저장하지 않은 변경사항이 있습니다.'
+const DIALOG = 'You have unsaved changes.'
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -64,7 +66,6 @@ beforeEach(() => {
   win.closeHandler = null
   win.destroy = vi.fn()
   win.close = vi.fn()
-  window.confirm = vi.fn(async () => false)
   api.getRoot.mockResolvedValue('/cur')
   api.takeOpenRequest.mockImplementation(async () => queue.shift() ?? null)
   api.onOpenRequested.mockImplementation(async (cb) => { notify = cb; return () => {} })
@@ -81,6 +82,7 @@ beforeEach(() => {
   api.listFiles.mockImplementation(async () => ({ currentPath: '/cur', items: [...disk.keys()].sort().map(p => ({ ...file(p), isDirectory: false })) }))
   api.setRoot.mockResolvedValue()
   api.openExternal.mockResolvedValue()
+  api.setUnsaved.mockResolvedValue()
   api.listAllFiles.mockResolvedValue({ rootPath: '/cur', files: [] })
   api.gitStatus.mockResolvedValue({ isRepo: false })
   api.getBrokenLinks.mockResolvedValue([])
@@ -94,6 +96,9 @@ const click = async (label) => { fireEvent.click(screen.getByText(label)); await
 const emit = async (...paths) => { await act(async () => { changed({ paths }) }); await tick() }
 const press = async (key, opts) => { fireEvent.keyDown(document.activeElement || window, { key, ...opts }); await tick() }
 const dialog = () => screen.queryByText(DIALOG)
+const asked = () => screen.queryByRole('alertdialog')
+const button = (name) => screen.getByRole('button', { name })
+const clickButton = async (name) => { fireEvent.click(button(name)); await tick() }
 
 async function start(...paths) {
   queue.push({ project: null, files: (paths.length ? paths : [A]).map(file), failed: [] })
@@ -179,7 +184,8 @@ describe('S2 tabs behind the front one', () => {
     expect(text('flag')).toBe('true')
     expect(text('content')).toBe('mine')
     await click('do-save')
-    expect(window.confirm).toHaveBeenCalled()
+    expect(asked()).not.toBeNull()
+    await click('Cancel')
     expect(disk.get(A)).toBe('theirs')
   })
 
@@ -203,15 +209,13 @@ describe('S2 tabs behind the front one', () => {
 
 describe('S3 wait for the overwrite confirmation', () => {
   it('does not write while the answer is pending or after a no', async () => {
-    let answer
-    window.confirm = vi.fn(() => new Promise(r => { answer = r }))
     await start()
     await editAndType()
     disk.set(A, 'theirs')
     await emit(A)
     await click('do-save')
     expect(api.writeFile).not.toHaveBeenCalled()
-    await act(async () => { answer(false) })
+    await click('Cancel')
     expect(api.writeFile).not.toHaveBeenCalled()
   })
 
@@ -220,17 +224,17 @@ describe('S3 wait for the overwrite confirmation', () => {
     await editAndType()
     disk.set(A, 'theirs')
     await click('do-save')
-    expect(window.confirm).toHaveBeenCalled()
+    expect(asked()).not.toBeNull()
     expect(disk.get(A)).toBe('theirs')
   })
 
   it('writes after a yes and clears the badge', async () => {
-    window.confirm = vi.fn(async () => true)
     await start()
     await editAndType()
     disk.set(A, 'theirs')
     await emit(A)
     await click('do-save')
+    await click('Overwrite')
     expect(disk.get(A)).toBe('typed')
     expect(text('flag')).toBe('false')
   })
@@ -268,7 +272,7 @@ describe('S5 leaving with unsaved tabs', () => {
     await press('2', { metaKey: true })
     expect(dialog()).not.toBeNull()
     expect(api.setRoot).not.toHaveBeenCalled()
-    await click('버리기')
+    await click('Discard')
     expect(api.setRoot).toHaveBeenCalledWith('/other')
   })
 
@@ -276,7 +280,7 @@ describe('S5 leaving with unsaved tabs', () => {
     await unsavedBehind()
     expect(await requestClose()).toBe(true)
     expect(dialog()).not.toBeNull()
-    await click('저장')
+    await clickButton('Save')
     expect(disk.get(A)).toBe('mine')
     expect(win.destroy).toHaveBeenCalled()
   })
@@ -290,7 +294,7 @@ describe('S5 leaving with unsaved tabs', () => {
     await unsavedBehind()
     await press('2', { metaKey: true })
     expect(await requestClose()).toBe(true)
-    await click('취소')
+    await click('Cancel')
     expect(api.setRoot).not.toHaveBeenCalled()
     // The close request still gets its own answer.
     expect(dialog()).not.toBeNull()
@@ -301,7 +305,7 @@ describe('S5 leaving with unsaved tabs', () => {
     await unsavedBehind()
     api.writeFile.mockRejectedValue('disk full')
     await requestClose()
-    await click('저장')
+    await clickButton('Save')
     expect(win.destroy).not.toHaveBeenCalled()
     expect(screen.getByRole('alert').textContent).toContain('disk full')
   })
@@ -311,7 +315,7 @@ describe('S5 leaving with unsaved tabs', () => {
     await editAndType()
     api.writeFile.mockRejectedValue('disk full')
     await click('x a.md')
-    await click('저장')
+    await clickButton('Save')
     expect(text('content')).toBe('typed')
   })
 })
@@ -347,15 +351,16 @@ describe('S12 reload and clean editors', () => {
   it('asks before a reload throws edits away', async () => {
     await dirtyAndChanged()
     await click('reload')
-    expect(window.confirm).toHaveBeenCalled()
+    expect(asked()).not.toBeNull()
+    await click('Cancel')
     expect(text('content')).toBe('typed')
     expect(text('flag')).toBe('true')
   })
 
   it('replaces the editor text after a yes', async () => {
-    window.confirm = vi.fn(async () => true)
     await dirtyAndChanged()
     await click('reload')
+    await click('Discard edits')
     expect(text('content')).toBe('theirs')
     expect(text('flag')).toBe('false')
   })
@@ -422,11 +427,10 @@ const renameTo = async (name) => {
 }
 
 describe('S14 deleting and renaming open files', () => {
-  beforeEach(() => { window.confirm = vi.fn(async () => true) })
-
   it('closes the tab of a deleted file', async () => {
     await start(B, A)
     await explorerKey('d')
+    await click('Move to Trash')
     expect(screen.queryByText('tab a.md')).toBeNull()
     expect(screen.getByText('tab b.md')).not.toBeNull()
   })
@@ -443,8 +447,9 @@ describe('S14 deleting and renaming open files', () => {
     await start()
     await editAndType()
     await explorerKey('d')
+    await click('Move to Trash')
     expect(dialog()).not.toBeNull()
-    await click('취소')
+    await click('Cancel')
     expect(api.deleteItem).not.toHaveBeenCalled()
     expect(text('content')).toBe('typed')
   })
@@ -455,7 +460,7 @@ describe('S14 deleting and renaming open files', () => {
     await renameTo('c.md')
     expect(dialog()).not.toBeNull()
     expect(api.renameItem).not.toHaveBeenCalled()
-    await click('저장')
+    await clickButton('Save')
     expect(disk.get('/cur/c.md')).toBe('typed')
     expect(text('shown')).toBe('/cur/c.md')
   })
@@ -504,7 +509,7 @@ describe('S5 a second request while one is being saved', () => {
     api.writeFile.mockImplementationOnce((p, c) => new Promise(r => { release = () => { disk.set(p, c); r() } }))
     const event = { preventDefault: vi.fn() }
     await press('2', { metaKey: true })
-    await click('저장')
+    await clickButton('Save')
     await act(async () => { await win.closeHandler(event) })
     expect(event.preventDefault).toHaveBeenCalled()
     expect(win.destroy).not.toHaveBeenCalled()
@@ -512,5 +517,367 @@ describe('S5 a second request while one is being saved', () => {
     await tick()
     expect(api.setRoot).toHaveBeenCalledWith('/other')
     expect(win.destroy).toHaveBeenCalled()
+  })
+})
+
+// Holds back the next call of a mocked api function until release() is called.
+const hold = (fn) => {
+  const gate = {}
+  const real = fn.getMockImplementation()
+  fn.mockImplementationOnce((...args) => new Promise((resolve, reject) => {
+    gate.release = async () => { await act(async () => { await real(...args).then(resolve, reject) }); await tick() }
+  }))
+  return gate
+}
+const twoProjects = () => localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/cur', name: 'cur' }, { path: '/other', name: 'other' }]))
+const type = async (value) => { typed = value; await click('type') }
+const focus = async () => { await act(async () => { win.focusHandler({ payload: true }) }); await tick() }
+const closeWindow = async () => { await act(async () => { await win.closeHandler({ preventDefault: vi.fn() }) }); await tick() }
+
+describe('R1 late reads and writes', () => {
+  beforeEach(twoProjects)
+
+  it('a: drops a read that arrives after the tab moved to another file', async () => {
+    queue.push({ project: null, files: [file(A)], failed: [] })
+    const read = hold(api.readFile)
+    render(<App />)
+    await tick()
+    await click('link-b')
+    await read.release()
+    expect(text('shown')).toBe(B)
+    expect(text('content')).toBe('old b')
+  })
+
+  it('b: asks again when text was typed while the dialog was saving', async () => {
+    await start()
+    await editAndType('one')
+    const write = hold(api.writeFile)
+    await closeWindow()
+    await clickButton('Save')
+    await type('two')
+    await write.release()
+    expect(dialog()).not.toBeNull()
+    expect(win.destroy).not.toHaveBeenCalled()
+  })
+
+  it('c: keeps text typed during a save in the editor', async () => {
+    await start()
+    await editAndType('one')
+    const write = hold(api.writeFile)
+    await click('do-save')
+    await type('two')
+    await write.release()
+    expect(disk.get(A)).toBe('one')
+    expect(text('content')).toBe('two')
+  })
+
+  it('d: writes what is in the editor after the overwrite answer', async () => {
+    await start()
+    await editAndType('one')
+    disk.set(A, 'theirs')
+    await click('do-save')
+    await type('two')
+    await click('Overwrite')
+    expect(disk.get(A)).toBe('two')
+  })
+
+  it('e: switches projects only after a pending write', async () => {
+    disk.set(A, '- [ ] x')
+    await start()
+    const write = hold(api.writeFile)
+    await click('tick-1')
+    await press('2', { metaKey: true })
+    expect(api.setRoot).not.toHaveBeenCalled()
+    await write.release()
+    expect(api.setRoot).toHaveBeenCalledWith('/other')
+  })
+
+  it('f: deletes only after a pending write', async () => {
+    disk.set(A, '- [ ] x')
+    await start()
+    const write = hold(api.writeFile)
+    await click('tick-1')
+    await explorerKey('d')
+    await click('Move to Trash')
+    expect(api.deleteItem).not.toHaveBeenCalled()
+    await write.release()
+    expect(api.deleteItem).toHaveBeenCalledWith(A)
+    expect(disk.has(A)).toBe(false)
+  })
+})
+
+describe('R1 open requests around the dialog', () => {
+  const request = () => ({ project: null, files: [file(B)], failed: [] })
+
+  it('g: keeps a request that was being fetched when the dialog opened', async () => {
+    await start()
+    await editAndType()
+    const take = hold(api.takeOpenRequest)
+    queue.push(request())
+    await act(async () => { notify() })
+    await click('x a.md')
+    await take.release()
+    expect(screen.queryByText('tab b.md')).toBeNull()
+    await click('Cancel')
+    expect(screen.queryByText('tab b.md')).not.toBeNull()
+  })
+
+  it('h: picks up a request that arrived while the dialog was up', async () => {
+    await start()
+    await editAndType()
+    await click('x a.md')
+    queue.push(request())
+    await act(async () => { notify() })
+    await tick()
+    expect(screen.queryByText('tab b.md')).toBeNull()
+    await click('Cancel')
+    expect(screen.queryByText('tab b.md')).not.toBeNull()
+  })
+})
+
+describe('R1 renaming', () => {
+  it('i: drops the edits after Discard', async () => {
+    await start()
+    await editAndType()
+    await renameTo('c.md')
+    await click('Discard')
+    expect(text('editing')).toBe('false')
+    expect(text('content')).toBe('old a')
+    expect(disk.get('/cur/c.md')).toBe('old a')
+  })
+
+  it('j: remembers what a closed file held under its new name', async () => {
+    await start(B, A)
+    await click('x b.md')
+    await explorerKey('ArrowDown')
+    await renameTo('c.md')
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000)
+    await emit('/cur/c.md')
+    later.mockRestore()
+    expect(text('pulse')).not.toContain('/cur/c.md')
+  })
+})
+
+describe('R3 quit without the window', () => {
+  it('tells Rust whether anything is unsaved', async () => {
+    await start()
+    expect(api.setUnsaved).toHaveBeenLastCalledWith(false)
+    await editAndType()
+    expect(api.setUnsaved).toHaveBeenLastCalledWith(true)
+    await click('do-save')
+    expect(api.setUnsaved).toHaveBeenLastCalledWith(false)
+  })
+})
+
+describe('R4 a tab that changed while save was reading', () => {
+  it('writes nothing after the edits were discarded for another file', async () => {
+    await start()
+    await editAndType('mine')
+    const read = hold(api.readFile)
+    await click('do-save')
+    await click('link-b')
+    await click('Discard')
+    await read.release()
+    expect(api.writeFile).not.toHaveBeenCalled()
+    expect(disk.get(A)).toBe('old a')
+  })
+
+  it('writes nothing after the editor was closed with Discard', async () => {
+    await start()
+    await editAndType('mine')
+    const read = hold(api.readFile)
+    await click('do-save')
+    await click('exit-edit')
+    await click('Discard')
+    await read.release()
+    expect(api.writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('R5 coming back to the window', () => {
+  it('compares open tabs with the disk and leaves edits alone', async () => {
+    await start(B, A)
+    await editAndType('mine')
+    disk.set(A, 'theirs a')
+    disk.set(B, 'theirs b')
+    await focus()
+    expect(text('content')).toBe('mine')
+    expect(text('flag')).toBe('true')
+    await click('tab b.md')
+    expect(text('content')).toBe('theirs b')
+  })
+
+  it('marks nothing when nothing changed, even for an unreadable file', async () => {
+    disk.set(B, null)
+    await start(B, A)
+    await focus()
+    expect(text('pulse')).toBe('')
+  })
+})
+
+describe('R6 slow answers from the previous project', () => {
+  it('are not shown in the new one', async () => {
+    twoProjects()
+    api.listAllFiles.mockResolvedValue({ rootPath: '/cur', files: [{ ...file(B), modifiedMs: 1 }] })
+    let late
+    api.listAllFiles.mockImplementationOnce(() => new Promise(r => { late = r }))
+    await start()
+    api.listAllFiles.mockResolvedValue({ rootPath: '/other', files: [] })
+    await press('2', { metaKey: true })
+    await act(async () => { late({ rootPath: '/cur', files: [{ ...file(B), modifiedMs: 1 }] }) })
+    expect(screen.queryByTestId('recent')?.textContent ?? '').not.toContain(B)
+  })
+})
+
+describe('R7 editing while a checkbox is being saved', () => {
+  beforeEach(() => disk.set(A, '- [ ] x'))
+
+  it('keeps the tick in an untouched editor', async () => {
+    await start()
+    const write = hold(api.writeFile)
+    await click('tick-1')
+    await click('edit')
+    await write.release()
+    expect(text('content')).toBe('- [x] x')
+    await click('do-save')
+    expect(disk.get(A)).toBe('- [x] x')
+  })
+
+  it('asks before typed text overwrites the tick', async () => {
+    await start()
+    const write = hold(api.writeFile)
+    await click('tick-1')
+    await click('edit')
+    await type('- [ ] x\nmore')
+    await write.release()
+    await click('do-save')
+    expect(asked()).not.toBeNull()
+    expect(disk.get(A)).toBe('- [x] x')
+  })
+})
+
+describe('R8 own deletes and renames are not changes', () => {
+  it('stays quiet about a deleted file', async () => {
+    await start()
+    await explorerKey('d')
+    await click('Move to Trash')
+    await emit(A)
+    expect(text('pulse')).not.toContain(A)
+    expect(screen.getByTestId('recent').textContent).not.toContain(A)
+  })
+
+  it('stays quiet about both names of a renamed file', async () => {
+    await start(B, A)
+    await click('x b.md')
+    await explorerKey('ArrowDown')
+    await renameTo('c.md')
+    await emit(B, '/cur/c.md')
+    expect(text('pulse')).toBe('')
+  })
+
+  it('still reports a file that someone creates again', async () => {
+    await start()
+    await explorerKey('d')
+    await click('Move to Trash')
+    disk.set(A, 'again')
+    await emit(A)
+    expect(text('pulse')).toContain(A)
+  })
+})
+
+describe('R9 the confirmed tab is the one replaced', () => {
+  it('even when another tab was picked while saving', async () => {
+    disk.set('/cur/c.md', 'old c')
+    await start('/cur/c.md', A)
+    await editAndType('mine')
+    const write = hold(api.writeFile)
+    await click('link-b')
+    await clickButton('Save')
+    await click('tab c.md')
+    await write.release()
+    expect(text('shown')).toBe('/cur/c.md')
+    expect(screen.queryByText('tab b.md')).not.toBeNull()
+    expect(screen.queryByText('tab a.md')).toBeNull()
+  })
+})
+
+describe('R10 the file disappears while being edited', () => {
+  const gone = (kind) => api.readFile.mockImplementation(async (p) => {
+    if (!disk.has(p)) throw kind
+    return { content: disk.get(p) }
+  })
+
+  it('says so and creates it again after a yes', async () => {
+    await start()
+    await click('edit')
+    gone('File not found')
+    disk.delete(A)
+    await emit(A)
+    expect(screen.getByRole('alert').textContent).toContain('deleted or moved')
+    await click('do-save')
+    expect(api.writeFile).not.toHaveBeenCalled()
+    await click('Create')
+    expect(api.writeFile).toHaveBeenCalledWith(A, 'old a', true)
+    expect(disk.get(A)).toBe('old a')
+    expect(text('flag')).toBe('false')
+  })
+
+  it('only reports a missing folder', async () => {
+    await start()
+    await editAndType('mine')
+    gone('Folder not found')
+    disk.delete(A)
+    await emit('/cur')
+    expect(screen.getByRole('alert').textContent).toContain('folder is gone')
+    await click('do-save')
+    expect(asked()).toBeNull()
+    expect(api.writeFile).not.toHaveBeenCalled()
+    expect(text('content')).toBe('mine')
+  })
+})
+
+describe('R11 Cancel is the default answer', () => {
+  it('for overwriting', async () => {
+    await start()
+    await editAndType()
+    disk.set(A, 'theirs')
+    await click('do-save')
+    expect(document.activeElement).toBe(button('Cancel'))
+  })
+
+  it('for deleting, and the explorer keys are held meanwhile', async () => {
+    await start()
+    await explorerKey('d')
+    expect(document.activeElement).toBe(button('Cancel'))
+    await press('r')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await press('Escape')
+    expect(asked()).toBeNull()
+    expect(api.deleteItem).not.toHaveBeenCalled()
+  })
+
+  it('holds a close request until the question is answered', async () => {
+    await start()
+    await editAndType()
+    disk.set(A, 'theirs')
+    await click('do-save')
+    await closeWindow()
+    expect(dialog()).toBeNull()
+    await click('Cancel')
+    expect(dialog()).not.toBeNull()
+  })
+})
+
+describe('R12 a request that arrives while one is being handled', () => {
+  it('is checked once more at the end', async () => {
+    await start()
+    let empty
+    api.takeOpenRequest.mockImplementationOnce(() => new Promise(r => { empty = r }))
+    await act(async () => { notify() })
+    queue.push({ project: null, files: [file(B)], failed: [] })
+    await act(async () => { notify() })
+    await act(async () => { empty(null) })
+    await tick()
+    expect(screen.queryByText('tab b.md')).not.toBeNull()
   })
 })

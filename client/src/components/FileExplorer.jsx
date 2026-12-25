@@ -7,7 +7,9 @@ import { resolveKey, FONT_MONO, FONT_SERIF } from '../constants'
 
 const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
   // Ask about unsaved tabs before a path goes away; false means don't.
-  onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError }) => {
+  onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError,
+  // The dialog plugin makes window.confirm asynchronous.
+  onConfirm = async (message) => !!await window.confirm(message) }) => {
   const [rootItems, setRootItems]           = useState([])
   const [expandedDirs, setExpandedDirs]     = useState(new Set())
   const [childrenCache, setChildrenCache]   = useState({})
@@ -169,8 +171,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
   const handleDelete = useCallback(async () => {
     const item = visibleItems[selectedIndex]
     if (!item) return
-    // The dialog plugin makes window.confirm asynchronous.
-    if (!await window.confirm(`Move ${item.name} to Trash?`)) return
+    if (!await onConfirm(`Move ${item.name} to Trash?`, 'Move to Trash')) return
     try {
       if (!await onBeforePathChange(item.path)) return
       await api.deleteItem(item.path)
@@ -187,7 +188,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, innerRef, onAtRootChan
       // Move selection up if we were at the end
       if (selectedIndex >= visibleItems.length - 1) setSelectedIndex(Math.max(0, selectedIndex - 1))
     } catch (err) { onError?.(`Couldn't delete ${item.name}: ${err}`) }
-  }, [visibleItems, selectedIndex, onFileSelect, fetchRoot, activeFilePath, onBeforePathChange, onPathRemoved, onError])
+  }, [visibleItems, selectedIndex, onFileSelect, fetchRoot, activeFilePath, onBeforePathChange, onPathRemoved, onError, onConfirm])
 
   const copyPath = useCallback(() => {
     const item = visibleItems[selectedIndex]

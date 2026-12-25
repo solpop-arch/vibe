@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import * as api from './api'
 import App from './App'
 
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: vi.fn(), close: vi.fn(), destroy: vi.fn(), onCloseRequested: async () => () => {} }) }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setTitle: vi.fn(), close: vi.fn(), destroy: vi.fn(), onCloseRequested: async () => () => {}, onFocusChanged: async () => () => {} }) }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('0') }))
 vi.mock('./api')
 // The real panes are covered by their own tests; here they only expose tab state.
@@ -37,6 +37,7 @@ beforeEach(() => {
   api.readFile.mockImplementation(async (p) => ({ content: `body of ${p}` }))
   api.setRoot.mockResolvedValue()
   api.writeFile.mockResolvedValue()
+  api.setUnsaved.mockResolvedValue()
   api.listAllFiles.mockResolvedValue({ rootPath: '/cur', files: [] })
   api.gitStatus.mockResolvedValue({ isRepo: false })
   api.getBrokenLinks.mockResolvedValue([])
@@ -54,7 +55,7 @@ async function startWithUnsavedTab() {
   fireEvent.click(screen.getByText('edit'))
   fireEvent.click(screen.getByText('type'))
   await send(plan('/other', '/other/b.md'))
-  await screen.findByText('저장하지 않은 변경사항이 있습니다.')
+  await screen.findByText('You have unsaved changes.')
 }
 
 describe('open requests', () => {
@@ -81,7 +82,7 @@ describe('open requests', () => {
   it('changes nothing when the confirmation is cancelled', async () => {
     await startWithUnsavedTab()
     expect(api.setRoot).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText('취소'))
+    fireEvent.click(screen.getByText('Cancel'))
     await act(async () => {})
     expect(api.setRoot).not.toHaveBeenCalled()
     expect(api.writeFile).not.toHaveBeenCalled()
@@ -93,14 +94,14 @@ describe('open requests', () => {
     await startWithUnsavedTab()
     fireEvent.keyDown(window, { key: 'Escape' })
     await act(async () => {})
-    expect(screen.queryByText('저장하지 않은 변경사항이 있습니다.')).toBeNull()
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
     expect(api.setRoot).not.toHaveBeenCalled()
     expect(screen.getByTestId('content').textContent).toBe('typed')
   })
 
   it('switches after discarding', async () => {
     await startWithUnsavedTab()
-    fireEvent.click(screen.getByText('버리기'))
+    fireEvent.click(screen.getByText('Discard'))
     await waitFor(() => expect(shown()).toBe('/other/b.md'))
     expect(api.writeFile).not.toHaveBeenCalled()
     expect(screen.getByTestId('tabs').textContent).toBe('b.md')
@@ -108,16 +109,16 @@ describe('open requests', () => {
 
   it('saves every unsaved tab before switching', async () => {
     await startWithUnsavedTab()
-    fireEvent.click(screen.getByText('저장'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(shown()).toBe('/other/b.md'))
-    expect(api.writeFile).toHaveBeenCalledWith('/cur/a.md', 'typed')
+    expect(api.writeFile).toHaveBeenCalledWith('/cur/a.md', 'typed', false)
     expect(api.writeFile.mock.invocationCallOrder[0]).toBeLessThan(api.setRoot.mock.invocationCallOrder[0])
   })
 
   it('stays put when saving fails', async () => {
     await startWithUnsavedTab()
     api.writeFile.mockRejectedValue('disk full')
-    fireEvent.click(screen.getByText('저장'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByRole('alert')
     expect(api.setRoot).not.toHaveBeenCalled()
     expect(screen.getByTestId('content').textContent).toBe('typed')

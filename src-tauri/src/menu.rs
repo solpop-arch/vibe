@@ -18,9 +18,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    if event.id() != QUIT {
-        return;
+    if event.id() == QUIT {
+        close_main(app);
     }
+}
+
+/// Ask the window to close, in view; without a window, exit.
+pub fn close_main<R: Runtime>(app: &AppHandle<R>) {
     match app.get_webview_window("main") {
         Some(window) => {
             let _ = window.unminimize();

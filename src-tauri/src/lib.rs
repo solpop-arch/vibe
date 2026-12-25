@@ -5,6 +5,7 @@ mod error;
 mod menu;
 pub mod link_index;
 mod open_request;
+mod quit_guard;
 mod state;
 pub mod watcher;
 
@@ -26,6 +27,9 @@ pub fn run() {
         .manage(AppState::new())
         .manage(OpenQueue::default())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            quit_guard::install(app.handle());
+
             // Handle CLI argument: `vibe /path/to/project` or `vibe /path/to/file`
             if let Ok(matches) = app.cli().matches() {
                 if let Some(arg) = matches.args.get("path") {
@@ -67,6 +71,7 @@ pub fn run() {
             link_index_cmd::get_graph_data,
             shell::open_external,
             open_cmd::take_open_request,
+            quit_guard::set_unsaved,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

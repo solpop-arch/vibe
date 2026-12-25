@@ -9,6 +9,10 @@ use tauri::State;
 const MAX_FILE_SIZE: u64 = 2 * 1024 * 1024;
 const MAX_IMAGE_SIZE: u64 = 10 * 1024 * 1024;
 const MAX_WALK_DEPTH: u32 = 20;
+/// Files and folders (ignored ones not counted) the dashboard will walk. The
+/// largest working folder measured while choosing it had about 10,000; far
+/// beyond that, listing and line-counting every document stalls the window.
+const MAX_WALK_ENTRIES: usize = 50_000;
 
 fn is_tmp_file(name: &str) -> bool {
     name.contains(".tmp.")
@@ -25,7 +29,13 @@ fn validate_path(root: &Path, raw: &str, allow_root: bool) -> Result<PathBuf, Ap
         PathBuf::from(raw)
     };
 
-    let canonical = resolved.canonicalize().map_err(|_| AppError::AccessDenied)?;
+    let canonical = resolved.canonicalize().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound if resolved.parent().is_some_and(Path::is_dir) => {
+            AppError::NotFound
+        }
+        std::io::ErrorKind::NotFound => AppError::FolderNotFound,
+        _ => AppError::AccessDenied,
+    })?;
     let canonical_root = root.canonicalize().map_err(|_| AppError::AccessDenied)?;
 
     if canonical == canonical_root {
@@ -162,10 +172,30 @@ pub fn read_file(path: String, state: State<AppState>) -> Result<FileContent, Ap
 }
 
 #[tauri::command]
-pub fn write_file(path: String, content: String, state: State<AppState>) -> Result<(), AppError> {
+pub fn write_file(
+    path: String,
+    content: String,
+    create: Option<bool>,
+    state: State<AppState>,
+) -> Result<(), AppError> {
     let root = state.get_root()?;
-    let validated = validate_path(&root, &path, false)?;
-    atomic_write(&validated, content.as_bytes())?;
+    write_within(&root, &path, &content, create.unwrap_or(false))
+}
+
+/// `create` also writes a file that is gone, as long as its folder is there.
+fn write_within(root: &Path, raw: &str, content: &str, create: bool) -> Result<(), AppError> {
+    let target = match validate_path(root, raw, false) {
+        Err(AppError::NotFound) if create => {
+            let new = validate_new_path(root, raw)?;
+            // A link that leads nowhere is still something there.
+            if new.symlink_metadata().is_ok() {
+                return Err(AppError::NotFound);
+            }
+            new
+        }
+        found => found?,
+    };
+    atomic_write(&target, content.as_bytes())?;
     Ok(())
 }
 
@@ -269,9 +299,14 @@ pub fn rename_item(
     state: State<AppState>,
 ) -> Result<(), AppError> {
     let root = state.get_root()?;
-    let validated_old = validate_path(&root, &old_path, false)?;
-    let validated_new = validate_new_path(&root, &new_path)?;
-    rename(&validated_old, &validated_new)
+    rename_within(&root, &old_path, &new_path)
+}
+
+/// A link is renamed itself, never its target.
+fn rename_within(root: &Path, old: &str, new: &str) -> Result<(), AppError> {
+    let from = validate_link_aware(root, old)?;
+    let to = validate_new_path(root, new)?;
+    rename(&from, &to)
 }
 
 /// Refuses an existing target. A target that resolves to the source without
@@ -296,18 +331,20 @@ pub struct AllFilesListing {
     pub shallow: bool,
 }
 
+/// False once more entries than `budget` turn up; the walk stops there.
 fn walk_dir(
     dir: &Path,
     files: &mut Vec<FileEntry>,
     folder_count: &mut u32,
     depth: u32,
-) {
+    budget: &mut usize,
+) -> bool {
     if depth >= MAX_WALK_DEPTH {
-        return;
+        return true;
     }
     let entries = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        Err(_) => return,
+        Err(_) => return true,
     };
     for entry in entries.filter_map(|e| e.ok()) {
         let name = entry.file_name();
@@ -315,10 +352,16 @@ fn walk_dir(
         if is_skipped_name(&name_str) {
             continue;
         }
+        match budget.checked_sub(1) {
+            Some(left) => *budget = left,
+            None => return false,
+        }
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if is_dir {
             *folder_count += 1;
-            walk_dir(&entry.path(), files, folder_count, depth + 1);
+            if !walk_dir(&entry.path(), files, folder_count, depth + 1, budget) {
+                return false;
+            }
         } else {
             let modified_ms = entry
                 .metadata()
@@ -334,23 +377,35 @@ fn walk_dir(
             });
         }
     }
+    true
 }
 
-#[tauri::command]
-pub fn list_all_files(state: State<AppState>) -> Result<AllFilesListing, AppError> {
-    let root = state.get_root()?;
-    let canonical_root = root.canonicalize().map_err(|_| AppError::AccessDenied)?;
+/// The whole tree, or only its top level when `broad` or over `limit` entries.
+fn scan(root: &Path, broad: bool, limit: usize) -> AllFilesListing {
     let mut files = Vec::new();
     let mut total_folders: u32 = 0;
-    let shallow = is_broad_root(&canonical_root);
-    let depth = if shallow { MAX_WALK_DEPTH - 1 } else { 0 };
-    walk_dir(&canonical_root, &mut files, &mut total_folders, depth);
-    Ok(AllFilesListing {
-        root_path: canonical_root.to_string_lossy().into_owned(),
+    let shallow = broad || !walk_dir(root, &mut files, &mut total_folders, 0, &mut { limit });
+    if shallow {
+        files.clear();
+        total_folders = 0;
+        let top = MAX_WALK_DEPTH - 1;
+        walk_dir(root, &mut files, &mut total_folders, top, &mut { usize::MAX });
+    }
+    AllFilesListing {
+        root_path: root.to_string_lossy().into_owned(),
         files,
         total_folders,
         shallow,
-    })
+    }
+}
+
+// Off the main thread, so a slow walk doesn't freeze the window.
+#[tauri::command(async)]
+pub fn list_all_files(state: State<AppState>) -> Result<AllFilesListing, AppError> {
+    let root = state.get_root()?;
+    let canonical_root = root.canonicalize().map_err(|_| AppError::AccessDenied)?;
+    let broad = is_broad_root(&canonical_root);
+    Ok(scan(&canonical_root, broad, MAX_WALK_ENTRIES))
 }
 
 // ── Image reading (base64) ──────────────────────────────────────────────────
@@ -532,4 +587,71 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "stays");
         assert!(move_to_trash(&d.join("missing")).is_err());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_moves_a_link_itself() {
+        let d = tmpdir("rename-the-link");
+        std::fs::write(d.join("real.md"), "x").unwrap();
+        std::os::unix::fs::symlink(d.join("real.md"), d.join("link.md")).unwrap();
+        rename_within(&d, d.join("link.md").to_str().unwrap(), d.join("moved.md").to_str().unwrap()).unwrap();
+        assert_eq!(entry_names(&d), ["moved.md", "real.md"]);
+        assert!(d.join("moved.md").symlink_metadata().unwrap().file_type().is_symlink());
+        let root = d.to_str().unwrap();
+        assert!(rename_within(&d, root, d.join("sub").to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_missing_file_and_a_missing_folder_are_told_apart() {
+        let d = tmpdir("missing");
+        let err = |p: PathBuf| validate_path(&d, p.to_str().unwrap(), false).unwrap_err().to_string();
+        assert_eq!(err(d.join("gone.md")), "File not found");
+        assert_eq!(err(d.join("gone/a.md")), "Folder not found");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn write_recreates_a_file_only_when_asked() {
+        let d = tmpdir("recreate");
+        let root = d.join("root");
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("a.md");
+        let at = |p: &Path| p.to_str().unwrap().to_string();
+        assert!(write_within(&root, &at(&file), "x", false).is_err());
+        write_within(&root, &at(&file), "x", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");
+        assert!(write_within(&root, &at(&root.join("gone/a.md")), "x", true).is_err());
+        assert!(write_within(&root, &at(&d.join("outside.md")), "x", true).is_err());
+        assert_eq!(entry_names(&d), ["root"]);
+        #[cfg(unix)]
+        {
+            let link = root.join("dangling.md");
+            std::os::unix::fs::symlink(d.join("outside.md"), &link).unwrap();
+            assert!(write_within(&root, &at(&link), "x", true).is_err());
+            assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_over_the_entry_limit_is_listed_shallow() {
+        let d = tmpdir("limit");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        std::fs::create_dir_all(d.join("node_modules")).unwrap();
+        for f in ["a.md", "sub/b.md", "sub/c.md", "node_modules/d.md"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        // Entries that count: a.md, sub, b.md, c.md.
+        let whole = scan(&d, false, 4);
+        assert!(!whole.shallow);
+        assert_eq!(whole.files.len(), 3);
+        let top = scan(&d, false, 3);
+        assert!(top.shallow);
+        assert_eq!(top.files.len(), 1);
+        assert_eq!(top.total_folders, 1);
+        assert!(scan(&d, true, 4).shallow);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
 }

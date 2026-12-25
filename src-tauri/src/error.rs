@@ -6,6 +6,11 @@ pub enum AppError {
     AccessDenied,
     #[error("Root not set — open a folder first")]
     NoRootSet,
+    // The frontend tells these two apart by their text.
+    #[error("File not found")]
+    NotFound,
+    #[error("Folder not found")]
+    FolderNotFound,
     #[error("File too large (>2MB)")]
     FileTooLarge,
     #[error("Binary file")]

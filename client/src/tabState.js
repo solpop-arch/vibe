@@ -7,10 +7,12 @@ export const newTab = (id, file) => ({
   id, file,
   content: '', isEditing: false, editContent: '',
   externallyChanged: false, diffMode: false, error: null,
+  missing: null, // 'file' or 'folder' once an edited file is gone from disk
   nav: { stack: [file], index: 0 }, loading: true,
 })
 
-export const isTabDirty = (t) => !!t.isEditing && t.editContent !== t.content
+// The text of an editor whose file is gone exists nowhere else.
+export const isTabDirty = (t) => !!t.isEditing && (t.editContent !== t.content || !!t.missing)
 
 export const canEdit = (t) => !t.loading && !t.error
 
@@ -21,20 +23,28 @@ export const endEdit = (t) => ({ ...t, isEditing: false })
 // The tab after loading `disk` ({content} or {error}) whether or not it has edits.
 export function reloaded(t, disk) {
   if (disk.error != null) {
-    return { ...t, content: '', editContent: '', isEditing: false, externallyChanged: false, loading: false, error: disk.error }
+    return { ...t, content: '', editContent: '', isEditing: false, externallyChanged: false, missing: null, loading: false, error: disk.error }
   }
-  return { ...t, content: disk.content, editContent: t.isEditing ? disk.content : '', externallyChanged: false, loading: false, error: null }
+  return { ...t, content: disk.content, editContent: t.isEditing ? disk.content : '', externallyChanged: false, missing: null, loading: false, error: null }
 }
 
 // The tab after the disk was read on its own (first load, watcher). Never
 // replaces text the user typed, or an open editor's text with an error.
 export function fromDisk(t, disk) {
-  if (disk.error != null) return t.isEditing ? { ...t, externallyChanged: true } : reloaded(t, disk)
+  if (disk.error != null) return t.isEditing ? { ...t, externallyChanged: true, missing: disk.missing ?? null } : reloaded(t, disk)
   if (!isTabDirty(t) || disk.content === t.editContent) return reloaded(t, disk)
-  return { ...t, externallyChanged: disk.content !== t.content }
+  return { ...t, externallyChanged: disk.content !== t.content, missing: null }
 }
 
-export const saved = (t, text) => ({ ...t, content: text, externallyChanged: false, error: null })
+export const saved = (t, text) => ({ ...t, content: text, externallyChanged: false, missing: null, error: null })
+
+// The tab after something other than its editor wrote `text` (a checkbox).
+export function toggled(t, text) {
+  if (!t.isEditing) return saved(t, text)
+  if (!isTabDirty(t)) return { ...saved(t, text), editContent: text }
+  // Typed on the older text: keep that as the base, so saving asks first.
+  return { ...t, externallyChanged: true }
+}
 
 // Would writing `next` over `disk` lose something the tab has not seen?
 export function saveConflict(t, disk, next) {

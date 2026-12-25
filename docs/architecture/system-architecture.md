@@ -125,7 +125,7 @@ pub enum AppError {
     AccessDenied,    // 경로가 프로젝트 루트 밖
     NoRootSet,       // 폴더 미선택
     FileTooLarge,    // >2MB (텍스트, diff), >10MB (이미지)
-    BinaryFile,      // 첫 100바이트에 null byte
+    BinaryFile,      // 첫 8192바이트에 null byte
     Io(io::Error),
     RootNotAllowed,  // 루트 디렉토리에 write/delete 시도
     Watcher(notify::Error),
@@ -393,7 +393,7 @@ JS: 시작 시 getRoot 뒤, 그리고 알림마다  take_open_request(등록 프
   → plan_open: 마지막 대상이 폴더면 그 폴더가 프로젝트.
     파일이면 모두를 담는 곳을 차례로 — 지금 프로젝트 → 가장 깊은 등록 프로젝트
     → 주어진 파일이 든 폴더. 없으면 마지막 파일 기준, 밖의 파일은 failed.
-  → 프로젝트를 바꿔야 하고 저장 안 한 탭이 있으면 확인 창 (저장 / 버리기 / 취소)
+  → 프로젝트를 바꿔야 하고 저장 안 한 탭이 있으면 확인 창 (Save / Discard / Cancel)
   → switchProject → 탭 추가 → 마지막 파일 표시
 ```
 
@@ -406,7 +406,11 @@ JS: 시작 시 getRoot 뒤, 그리고 알림마다  take_open_request(등록 프
 - 탭의 `content` 는 마지막으로 읽거나 저장한 디스크 내용, `editContent` 는 편집기 글, `error` 는 읽기 실패 문구(내용이 아니며 편집·저장 불가).
 - 같은 경로의 읽기·쓰기는 차례로 한다. 저장 직전에 디스크를 다시 읽어 `content` 와 다르면 확인을 받는다.
 - 감시 알림은 "다시 보라"는 뜻이다. 읽거나 저장한 적 있는 파일은 디스크 내용이 다를 때만 바깥 변경으로 표시한다.
-- 저장 안 한 탭을 버리는 일(프로젝트 전환, 창 닫기, Cmd+Q, 탭 닫기, 삭제·이름 바꾸기)은 모두 확인 창을 거친다. macOS의 Dock "종료"와 로그아웃은 창에 묻지 않고 끝내므로 거치지 않는다.
+- 저장 안 한 탭을 버리는 일(프로젝트 전환, 창 닫기, Cmd+Q, 탭 닫기, 삭제·이름 바꾸기)은 모두 확인 창을 거친다. macOS의 Dock "종료"·로그아웃·재시동은 `terminate:`로 와서 창을 거치지 않으므로, 저장 안 한 글이 있으면(`set_unsaved`) `quit_guard.rs`가 종료를 취소하고 창 닫기로 바꾼다.
+- 덮어쓰기·삭제 같은 확인은 앱 안 창으로 묻고 Cancel이 기본이다.
+- 창이 앞으로 오면 열린 탭들을 디스크와 다시 비교한다(감시 알림이 없는 곳의 안전망). 편집 중인 글은 덮지 않는다.
+- 편집 중인 파일이 없어지면 알리고, 저장할 때 물어본 뒤 다시 만든다. 폴더까지 없어졌으면 알리기만 한다.
+- 파일 목록은 항목이 50,000개를 넘거나 홈 이상의 폴더면 최상위만 읽는다. 오래 걸릴 수 있는 명령(목록 순회, git, 링크 인덱스 조회)은 메인 스레드 밖에서 돈다.
 
 ### 5.2 파일 변경 감지
 
@@ -481,7 +485,7 @@ FileViewer (own keydown, edit + md):
 |-------|-----------|
 | Path traversal | `validate_path()` — canonicalize + root prefix check |
 | File size | 2MB text, 10MB image, 2MB diff |
-| Binary detection | Null byte in first 100 bytes → reject |
+| Binary detection | Null byte in first 8192 bytes → reject |
 | CSP | `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:` |
 | Root protection | `RootNotAllowed` error — 루트 디렉토리 직접 write/delete 불가 |
 | Network | 없음. 완전 오프라인. |

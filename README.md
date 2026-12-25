@@ -90,7 +90,7 @@ A file opens in the current project if it is inside it. Otherwise vibe switches 
 | `Cmd+1-9` | Switch between projects |
 | `A` / `Shift+A` | New file / New folder |
 | `R` | Rename |
-| `Del` | Move to Trash |
+| `D` | Move to Trash |
 | `C` | Copy path |
 | `Space` / `Shift+Space` | Page scroll |
 | `Esc` | Close / Back |

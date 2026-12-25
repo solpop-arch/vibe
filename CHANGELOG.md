@@ -8,12 +8,18 @@
 ### Changed
 - Deleting in the explorer asks first and moves to the Trash
 - Creating or renaming over an existing name is refused
-- A home-sized folder shows and watches its top level only
+- A home-sized folder shows and watches its top level only; a folder with more than 50,000 entries shows its top level only
+- Overwrite, delete and discard questions are asked in the app, with Cancel as the default
+- Coming back to the window re-reads the open files
 
 ### Fixed
 - Your own saves no longer show as "changed externally"; real outside changes are flagged on every edited tab and checked again before saving
 - Unsaved text is asked about before switching projects, closing, quitting (Cmd+Q), deleting or renaming; failed saves are shown on screen
 - A file that can't be read can no longer be edited and saved over
+- Dock quit, logout and restart on macOS no longer drop unsaved text
+- Renaming a link moves the link, not the file it points to
+- A file deleted while being edited can be saved again
+- Ticking a checkbox and editing at once no longer loses the tick; your own deletes and renames are not marked as changes
 
 ## [1.2.0] - 2026-05-12
 

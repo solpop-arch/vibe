@@ -7,6 +7,7 @@ import FileViewer from './components/FileViewer'
 import TabBar from './components/TabBar'
 import ProjectDashboard from './components/Dashboard'
 import NoRootScreen, { ProjectDropdown } from './components/NoRootScreen'
+import Modal, { PRIMARY_BUTTON, PLAIN_BUTTON } from './components/Modal'
 import {
   resolveKey, formatReadError, FONT_MONO, FONT_SERIF, FONT_UI,
   DOC_EXTENSIONS, DOC_FOLDERS, EXT_TO_LANG, LANG_COLORS,
@@ -17,7 +18,7 @@ import {
 } from './constants'
 import { needsConfirm, addFileTabs, failureText } from './openRequest'
 import {
-  newTab, isTabDirty, startEdit, endEdit, reloaded, fromDisk, saved, saveConflict,
+  newTab, isTabDirty, startEdit, endEdit, reloaded, fromDisk, saved, toggled, saveConflict,
   toggleTaskAtLine, isUnder, renameInTabs,
 } from './tabState'
 import { createPathQueue } from './diskQueue'
@@ -37,6 +38,13 @@ function loadSidebarWidth() {
   const raw = parseInt(localStorage.getItem('vibe-sidebar-width') || '', 10)
   return clampSidebarWidth(Number.isFinite(raw) ? raw : SIDEBAR_DEFAULT_WIDTH)
 }
+
+// How long the watcher may take to report our own delete or rename.
+const OWN_CHANGE_MS = 2000
+
+const missingText = (path, missing) => missing === 'folder'
+  ? `${path} was deleted or moved and its folder is gone. Your edits are still here; copy them somewhere else.`
+  : `${path} was deleted or moved. Save to create it again.`
 
 // ── About modal ───────────────────────────────────────────────────────────────
 function AboutModal({ onClose, onOpenLink }) {
@@ -99,9 +107,15 @@ function App() {
   const activeFocusRef     = useRef('explorer')
   const pendingActionRef   = useRef(null)
   const openBusyRef        = useRef(false)
+  const pumpAgainRef       = useRef(false)       // a request arrived while busy
   const heldOpenPlanRef    = useRef(null)
   const leaveBusyRef       = useRef(false)
   const queuedRef          = useRef([])          // requests waiting for the dialog
+  const questionsRef       = useRef([])          // yes/no questions, the first is shown
+  const cancelRef          = useRef(null)
+  const ownChangesRef      = useRef([])          // paths we just deleted or renamed
+  const missingToldRef     = useRef(new Set())
+  const projectRef         = useRef(0)           // bumped on each project switch
   const dialogRef          = useRef(null)
   const diskRef            = useRef(null)
   if (!diskRef.current) diskRef.current = createPathQueue()
@@ -114,6 +128,7 @@ function App() {
   const [tabs, setTabs]                         = useState([])
   const [activeId, setActiveId]                 = useState(null)
   const [pendingAction, setPendingAction]       = useState(null)
+  const [questions, setQuestions]               = useState([])
   const [activeFocus, setActiveFocus]           = useState('explorer')
   const [sidebarVisible, setSidebarVisible]     = useState(true)
   const [sidebarWidth, setSidebarWidth]         = useState(() => loadSidebarWidth())
@@ -161,6 +176,13 @@ function App() {
   const activate = useCallback((id) => { activeIdRef.current = id; setActiveId(id) }, [])
   const showDialog = useCallback((action) => { pendingActionRef.current = action; setPendingAction(action) }, [])
   const notify = useCallback((msg) => setNotices(list => list.includes(msg) ? list : [...list, msg]), [])
+  const commitQuestions = (list) => { questionsRef.current = list; setQuestions(list) }
+  // Our own dialog rather than window.confirm: Enter must land on Cancel.
+  const ask = useCallback((message, ok) => new Promise(resolve => {
+    commitQuestions([...questionsRef.current, { message, ok, resolve }])
+  }), [])
+  // Something is being decided; other requests wait for it.
+  const blocked = () => !!(pendingActionRef.current || leaveBusyRef.current || questionsRef.current.length)
   const findTab = (id) => tabsRef.current.find(t => t.id === id)
   const updateTabById = useCallback((id, change) => {
     commitTabs(ts => ts.map(t => t.id === id ? change(t) : t))
@@ -239,7 +261,11 @@ function App() {
 
   const readDisk = useCallback((path) => api.readFile(path).then(
     d => ({ content: d.content || '' }),
-    err => ({ error: formatReadError(err) }),
+    err => {
+      const text = String(err?.message ?? err)
+      const missing = text === 'File not found' ? 'file' : text === 'Folder not found' ? 'folder' : undefined
+      return { error: formatReadError(err), missing }
+    },
   ), [])
 
   const syncTab = useCallback((id, path, apply = fromDisk) => diskRef.current.run(path, async () => {
@@ -248,10 +274,8 @@ function App() {
     patchTab(id, path, t => apply(t, disk))
   }), [readDisk, patchTab])
 
-  // Replace active tab's file. navStrategy: {type:'append'} | {type:'history', newIndex} | {type:'reset'}
-  const replaceActiveFile = useCallback((file, navStrategy) => {
-    const id = activeIdRef.current
-    if (!id) return
+  // Replace a tab's file. navStrategy: {type:'append'} | {type:'history', newIndex} | {type:'reset'}
+  const replaceTabFile = useCallback((id, file, navStrategy) => {
     updateTabById(id, t => {
       let newNav = t.nav
       if (navStrategy?.type === 'append') {
@@ -270,9 +294,12 @@ function App() {
     syncTab(id, file.path)
   }, [updateTabById, syncTab])
 
+  // These can take a while, so an answer for the previous project is dropped.
   const loadGitStatus = useCallback(async (rootAbs) => {
+    const project = projectRef.current
     try {
       const s = await api.gitStatus()
+      if (project !== projectRef.current) return
       setGitInfo(prev => {
         if (!s.isRepo) {
           if (!prev.isRepo) return prev
@@ -311,8 +338,10 @@ function App() {
   }, [])
 
   const loadDashboard = useCallback(async () => {
+    const project = projectRef.current
     try {
       const result = await api.listAllFiles()
+      if (project !== projectRef.current) return
       const rootPath_ = result.rootPath || ''
       const allFiles = (result.files || []).map(f => {
         const rel = f.path.startsWith(rootPath_) ? f.path.slice(rootPath_.length + 1) : f.name
@@ -336,6 +365,7 @@ function App() {
           return { ...doc, lineCount: lines }
         } catch (_) { return { ...doc, lineCount: 0 } }
       }))
+      if (project !== projectRef.current) return
       const langCounts = {}
       Object.entries(extCounts).forEach(([ext, count]) => { const lang = EXT_TO_LANG[ext]; if (lang) langCounts[lang] = (langCounts[lang] || 0) + count })
       const totalLang = Object.values(langCounts).reduce((a, b) => a + b, 0) || 1
@@ -346,18 +376,20 @@ function App() {
         .slice(0, RECENT_CHANGES_LIMIT)
         .map(f => makeRecentEntry(f.path, f.modifiedMs))
       setRecentChanges(recentFiles)
-      if (result.shallow) notify('This folder is too large to scan: only its top level is listed here and watched.')
+      if (result.shallow) notify('This folder is too large to scan: only its top level is listed here.')
       setDashboardData({ projectName: basenameOf(rootPath_) || 'project', projectPath: rootPath_, totalFiles: allFiles.length, totalFolders, langStats, docs: docsWithLines, fileTimes: new Map(allFiles.filter(f => f.modifiedMs).map(f => [f.path, f.modifiedMs])) })
     } catch (e) { console.error('Dashboard load failed:', e) }
   }, [notify])
 
   const loadLinkHealth = useCallback(async () => {
+    const project = projectRef.current
     try {
       const [broken, orphans, graph] = await Promise.all([
         api.getBrokenLinks(),
         api.getOrphanDocs(),
         api.getGraphData(),
       ])
+      if (project !== projectRef.current) return
       setBrokenLinks(broken || [])
       setOrphanDocs(orphans || [])
       setGraphData(graph || null)
@@ -372,34 +404,44 @@ function App() {
     }, 10)
   }, [])
 
-  const writeDisk = async (path, text) => {
-    try { await api.writeFile(path, text) }
+  const writeDisk = async (path, text, create = false) => {
+    try { await api.writeFile(path, text, create) }
     catch (e) { notify(`Couldn't save ${path} (${e}). Your edits are still here.`); return false }
     seenRef.current.set(path, text)
     savedPathsRef.current.add(path)
     return true
   }
 
-  // The dialog plugin makes window.confirm asynchronous.
-  const confirmOverwrite = async (name, conflict) => !!await window.confirm(conflict === 'changed'
-    ? `${name} was changed on disk. Overwrite it with your edits?`
-    : `Couldn't read ${name} to check for other changes. Save anyway?`)
+  const confirmOverwrite = (name, conflict) => ask(...(conflict === 'changed'
+    ? [`${name} was changed on disk. Overwrite it with your edits?`, 'Overwrite']
+    : [`Couldn't read ${name} to check for other changes. Save anyway?`, 'Save anyway']))
 
   // Write a tab's edits. Resolves true when nothing of it is left unsaved.
   const saveTab = (id) => {
     const path = findTab(id)?.file.path
     if (!path) return Promise.resolve(true)
     return diskRef.current.run(path, async () => {
-      const tab = findTab(id)
-      if (!tab || tab.file.path !== path || !isTabDirty(tab)) return true
+      // Reading and asking take time: the tab may show another file by then,
+      // or its edits may have been discarded.
+      const editing = () => { const t = findTab(id); return t && t.file.path === path && t.isEditing ? t : null }
+      if (!editing()) return true
       const disk = await readDisk(path)
-      const conflict = saveConflict(tab, disk, tab.editContent)
-      if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
-        if (conflict === 'changed') patchTab(id, path, t => ({ ...t, externallyChanged: true }))
-        return false
+      const tab = editing()
+      if (!tab || !(isTabDirty(tab) || disk.missing)) return true
+      const keep = () => { patchTab(id, path, t => fromDisk(t, disk)); return false }
+      if (disk.missing === 'folder') { notify(missingText(path, 'folder')); return keep() }
+      if (disk.missing) {
+        if (!await ask(`${tab.file.name} no longer exists. Create it again?`, 'Create')) return keep()
+      } else {
+        const conflict = saveConflict(tab, disk, tab.editContent)
+        if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
+          if (conflict === 'changed') patchTab(id, path, t => ({ ...t, externallyChanged: true }))
+          return false
+        }
       }
-      const text = findTab(id)?.editContent
-      if (text == null || !await writeDisk(path, text)) return false
+      const text = editing()?.editContent
+      if (text == null) return true
+      if (!await writeDisk(path, text, !!disk.missing)) return false
       patchTab(id, path, t => saved(t, text))
       return true
     })
@@ -423,7 +465,7 @@ function App() {
         patchTab(id, path, t => fromDisk(t, disk))
         return
       }
-      if (await writeDisk(path, text)) patchTab(id, path, t => saved(t, text))
+      if (await writeDisk(path, text)) patchTab(id, path, t => toggled(t, text))
     })
   }
 
@@ -436,7 +478,7 @@ function App() {
       if (!tab || tab.file.path !== path) return
       if (isTabDirty(tab)) {
         if (disk.error != null) { notify(`Couldn't reload ${path}. Your edits are still here.`); return }
-        if (!await window.confirm(`Discard your edits to ${tab.file.name} and load the version on disk?`)) return
+        if (!await ask(`Discard your edits to ${tab.file.name} and load the version on disk?`, 'Discard edits')) return
       }
       if (disk.error == null) seenRef.current.set(path, disk.content)
       patchTab(id, path, t => reloaded(t, disk))
@@ -480,7 +522,9 @@ function App() {
 
   const switchProject = useCallback(async (path) => {
     await diskRef.current.idle()
+    projectRef.current++
     await api.setRoot(path)
+    ownChangesRef.current = []
     commitTabs(() => []); activate(null)
     navScrollsByTabRef.current = new Map()
     seenRef.current = new Map(); savedPathsRef.current = new Set()
@@ -500,7 +544,7 @@ function App() {
   // `matches` picks the tabs at risk; proceed(discard) runs once they are safe.
   const guard = (matches, proceed, options = {}) => {
     // One at a time: a request made while another is being decided waits.
-    if (pendingActionRef.current || leaveBusyRef.current) {
+    if (blocked()) {
       queuedRef.current.push({ kind: options.kind, run: () => guard(matches, proceed, options) })
       return
     }
@@ -513,8 +557,18 @@ function App() {
 
   // Once a dialog is gone: requests that waited for it, then open requests.
   const afterDialog = () => {
-    while (queuedRef.current.length && !pendingActionRef.current) queuedRef.current.shift().run()
-    if (!pendingActionRef.current) pumpOpenRequestsRef.current()
+    while (queuedRef.current.length && !blocked()) queuedRef.current.shift().run()
+    if (!blocked()) pumpOpenRequestsRef.current()
+  }
+  const afterDialogRef = useRef(afterDialog)
+  afterDialogRef.current = afterDialog
+  const answer = (yes) => {
+    const [question, ...rest] = questionsRef.current
+    if (!question) return
+    commitQuestions(rest)
+    question.resolve(yes)
+    // Let the work that asked finish before anything that waited for it.
+    if (!rest.length) diskRef.current.idle().then(() => afterDialogRef.current())
   }
   const cancelDialog = () => {
     const action = pendingActionRef.current
@@ -549,7 +603,7 @@ function App() {
   })
   const requestQuit = () => guard(anyTab, () => getCurrentWindow().destroy(), { kind: 'quit' })
   const onCloseRequested = (event) => {
-    if (pendingActionRef.current || leaveBusyRef.current) {
+    if (blocked()) {
       event.preventDefault()
       const asked = pendingActionRef.current?.kind === 'quit' || queuedRef.current.some(q => q.kind === 'quit')
       if (!asked) requestQuit()
@@ -567,13 +621,23 @@ function App() {
     const asked = tabsRef.current.some(t => matches(t) && isTabDirty(t))
     guard(matches, async (discard) => { await diskRef.current.idle(); resolve({ discard, asked }) }, { cancel: () => resolve(false) })
   })
-  const handlePathRemoved = (path) => {
-    dropTabs(t => isUnder(t.file.path, path))
-    for (const p of [...seenRef.current.keys()]) if (isUnder(p, path)) seenRef.current.delete(p)
+  // The watcher will report what we do here; that is not someone else's change.
+  const expectOwnChange = (path, gone) => {
+    const now = Date.now()
+    ownChangesRef.current = [...ownChangesRef.current.filter(c => c.until > now), { path, gone, until: now + OWN_CHANGE_MS }]
     setChangedFiles(prev => new Set([...prev].filter(p => !isUnder(p, path))))
     setRecentChanges(prev => prev.filter(e => !isUnder(e.path, path)))
   }
+  const isOwnChange = (path, disk) => ownChangesRef.current.some(c =>
+    c.until > Date.now() && isUnder(path, c.path) && (!c.gone || !disk || disk.error != null))
+  const handlePathRemoved = (path) => {
+    expectOwnChange(path, true)
+    dropTabs(t => isUnder(t.file.path, path))
+    for (const p of [...seenRef.current.keys()]) if (isUnder(p, path)) seenRef.current.delete(p)
+  }
   const handlePathRenamed = (from, to, discard) => {
+    expectOwnChange(from, true)
+    expectOwnChange(to, false)
     const moved = tabsRef.current.filter(t => isUnder(t.file.path, from))
     if (discard) commitTabs(ts => ts.map(t => isUnder(t.file.path, from) && isTabDirty(t) ? endEdit(t) : t))
     for (const [p, content] of [...seenRef.current]) {
@@ -606,8 +670,8 @@ function App() {
   // Handle queued open requests one at a time. While a dialog is up they stay
   // queued in Rust and are picked up once it closes.
   const pumpOpenRequests = async () => {
-    const blocked = () => pendingActionRef.current || leaveBusyRef.current
-    if (openBusyRef.current || blocked()) return
+    if (openBusyRef.current) { pumpAgainRef.current = true; return }
+    if (blocked()) return
     openBusyRef.current = true
     try {
       while (!blocked()) {
@@ -620,7 +684,10 @@ function App() {
         else await applyOpenPlan(plan)
       }
     } catch (e) { console.error('Open request failed:', e) }
-    finally { openBusyRef.current = false }
+    finally {
+      openBusyRef.current = false
+      if (pumpAgainRef.current) { pumpAgainRef.current = false; pumpOpenRequestsRef.current() }
+    }
   }
   const pumpOpenRequestsRef = useRef(pumpOpenRequests)
   pumpOpenRequestsRef.current = pumpOpenRequests
@@ -628,8 +695,8 @@ function App() {
   const changeFile = (action) => {
     const id = activeIdRef.current
     guard(isTab(id), () => {
-      // Replaces ACTIVE tab's file in place (used by internal links + back/forward)
-      replaceActiveFile(action.file, action.fromHistory ? { type: 'history', newIndex: action.newIndex } : { type: 'append' })
+      // Replaces that tab's file in place (used by internal links + back/forward)
+      replaceTabFile(id, action.file, action.fromHistory ? { type: 'history', newIndex: action.newIndex } : { type: 'append' })
       setChangedFiles(prev => { if (!prev.has(action.file.path)) return prev; const n = new Set(prev); n.delete(action.file.path); return n })
       handleFocusChange('viewer')
     })
@@ -765,17 +832,17 @@ function App() {
     return () => { unmounted = true; unlisten?.() }
   }, [])
 
-  // While the unsaved-changes dialog is up it owns the keyboard.
-  const cancelDialogRef = useRef(cancelDialog)
-  cancelDialogRef.current = cancelDialog
-  const dialogOpen = !!pendingAction
+  // While a dialog is up it owns the keyboard.
+  const escapeRef = useRef(null)
+  escapeRef.current = () => questionsRef.current.length ? answer(false) : cancelDialog()
+  const modal = questions[0] || pendingAction
   useEffect(() => {
-    if (!dialogOpen) return
+    if (!modal) return
     const origin = document.activeElement
-    dialogRef.current?.focus()
+    ;(cancelRef.current || dialogRef.current)?.focus()
     const onKey = (e) => {
       const key = resolveKey(e.key)
-      if (e.key === 'Escape') { e.preventDefault(); cancelDialogRef.current() }
+      if (e.key === 'Escape') { e.preventDefault(); escapeRef.current() }
       // Keep the app's shortcuts from the native menu too; Cmd+Q still quits.
       else if ((e.metaKey || e.ctrlKey) && key !== 'q' && key !== 'h' && key !== 'm') e.preventDefault()
       e.stopPropagation()
@@ -785,7 +852,24 @@ function App() {
       window.removeEventListener('keydown', onKey, true)
       if (origin?.isConnected) origin.focus()
     }
-  }, [dialogOpen])
+  }, [modal])
+
+  // Dock quit, logout and restart don't ask the window; Rust holds them while
+  // there is something to lose.
+  const unsaved = tabs.some(isTabDirty)
+  useEffect(() => { api.setUnsaved(unsaved)?.catch(e => console.error('set_unsaved failed:', e)) }, [unsaved])
+
+  // Say so once when an edited file disappears.
+  useEffect(() => {
+    const told = new Set()
+    for (const t of tabs) {
+      if (!t.isEditing || !t.missing) continue
+      const key = `${t.missing}:${t.file.path}`
+      told.add(key)
+      if (!missingToldRef.current.has(key)) notify(missingText(t.file.path, t.missing))
+    }
+    missingToldRef.current = told
+  }, [tabs, notify])
 
   // Looking at a file clears its change marker.
   useEffect(() => {
@@ -807,21 +891,40 @@ function App() {
     setRecentChanges(prev => [makeRecentEntry(path, Date.now()), ...prev.filter(e => e.path !== path)].slice(0, RECENT_CHANGES_LIMIT))
   }
 
-  // A notification only says "look again". For files we have read or saved, it
-  // is someone else's change only if the disk holds something different.
-  const checkChangedPath = (path) => {
+  // Read a file again and bring its tabs up to date. For files we have read or
+  // saved, it is someone else's change only if the disk holds something different.
+  const compareWithDisk = (path) => diskRef.current.run(path, async () => {
+    const disk = await readDisk(path)
     const open = tabsRef.current.filter(t => t.file.path === path)
-    if (!open.length && !seenRef.current.has(path)) { markChanged(path); return }
-    diskRef.current.run(path, async () => {
-      const disk = await readDisk(path)
-      if (disk.error != null || seenRef.current.get(path) !== disk.content) {
-        if (disk.error == null) seenRef.current.set(path, disk.content)
-        savedPathsRef.current.delete(path)
-        markChanged(path)
-      }
-      tabsRef.current.filter(t => t.file.path === path).forEach(t => patchTab(t.id, path, tab => fromDisk(tab, disk)))
-    })
+    const known = disk.error == null
+      ? seenRef.current.get(path) === disk.content
+      : open.length > 0 && open.every(t => t.error === disk.error || (disk.missing && t.missing === disk.missing))
+    if (!known && !isOwnChange(path, disk)) {
+      if (disk.error == null) seenRef.current.set(path, disk.content)
+      savedPathsRef.current.delete(path)
+      markChanged(path)
+    }
+    open.forEach(t => patchTab(t.id, path, tab => fromDisk(tab, disk)))
+  })
+
+  // A notification only says "look again". A folder's also covers what is open in it.
+  const checkChangedPath = (path) => {
+    const open = new Set(tabsRef.current.map(t => t.file.path).filter(p => isUnder(p, path)))
+    open.forEach(p => { if (p !== path) compareWithDisk(p) })
+    if (open.has(path) || seenRef.current.has(path) || isOwnChange(path)) compareWithDisk(path)
+    else markChanged(path)
   }
+
+  // Not every change is reported (a huge folder is only watched at its top), so
+  // coming back to the window compares the open tabs with the disk.
+  const recheckRef = useRef(null)
+  recheckRef.current = () => new Set(tabsRef.current.map(t => t.file.path)).forEach(compareWithDisk)
+  useEffect(() => {
+    let unlisten = null, unmounted = false
+    getCurrentWindow().onFocusChanged(({ payload }) => { if (payload) recheckRef.current() })
+      .then(fn => { if (unmounted) fn(); else unlisten = fn })
+    return () => { unmounted = true; unlisten?.() }
+  }, [])
 
   useEffect(() => {
     const ref = { current: null }; let unmounted = false
@@ -925,21 +1028,22 @@ function App() {
       {noticeBox}
 
       {pendingAction && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(26,22,18,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-          <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} style={{ outline:'none', background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
-            <p style={{ marginBottom:'20px', color:'var(--text)', fontSize:'14px' }}>저장하지 않은 변경사항이 있습니다.</p>
-            <div style={{ display:'flex', gap:'8px', justifyContent:'center' }}>
-              <button onClick={() => resolveDialog(true)} style={{ background:'var(--accent-sub)', border:'1px solid var(--accent)', color:'var(--accent)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>저장</button>
-              <button onClick={() => resolveDialog(false)} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>버리기</button>
-              <button onClick={cancelDialog} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>취소</button>
-            </div>
-          </div>
-        </div>
+        <Modal role="dialog" boxRef={dialogRef} message="You have unsaved changes.">
+          <button onClick={() => resolveDialog(true)} style={PRIMARY_BUTTON}>Save</button>
+          <button onClick={() => resolveDialog(false)} style={PLAIN_BUTTON}>Discard</button>
+          <button onClick={cancelDialog} style={PLAIN_BUTTON}>Cancel</button>
+        </Modal>
+      )}
+      {questions.length > 0 && (
+        <Modal role="alertdialog" message={questions[0].message}>
+          <button onClick={() => answer(true)} style={PLAIN_BUTTON}>{questions[0].ok}</button>
+          <button ref={cancelRef} onClick={() => answer(false)} style={PRIMARY_BUTTON}>Cancel</button>
+        </Modal>
       )}
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
         </div>
 
         {sidebarVisible && (

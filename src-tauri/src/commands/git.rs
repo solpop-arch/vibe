@@ -58,7 +58,8 @@ fn open_repo(root: &Path) -> Option<Repository> {
     })
 }
 
-#[tauri::command]
+// Off the main thread: a large work tree takes a while.
+#[tauri::command(async)]
 pub fn git_status(state: State<AppState>) -> Result<GitStatus, AppError> {
     let root = state.get_root()?;
     let repo = match open_repo(&root) {
@@ -137,7 +138,7 @@ fn to_relative(root: &Path, abs: &str) -> Result<PathBuf, AppError> {
     Ok(rel.to_path_buf())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_diff(path: String, state: State<AppState>) -> Result<FileDiff, AppError> {
     let root = state.get_root()?;
     let repo = open_repo(&root).ok_or(AppError::AccessDenied)?;

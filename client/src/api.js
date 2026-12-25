@@ -13,8 +13,9 @@ export const readFile = (path) =>
 export const readImage = (path) =>
   invoke('read_image', { path })
 
-export const writeFile = (path, content) =>
-  invoke('write_file', { path, content })
+// `create` also writes a file that is gone, if its folder is still there.
+export const writeFile = (path, content, create = false) =>
+  invoke('write_file', { path, content, create })
 
 export const createItem = (path, isDirectory) =>
   invoke('create_item', { path, isDirectory })
@@ -69,3 +70,7 @@ export const onFileChanged = (callback) =>
 
 export const onLinkIndexReady = (callback) =>
   listen('link-index-ready', (event) => callback(event.payload))
+
+// Rust keeps Dock quit, logout and restart from ending the app while true.
+export const setUnsaved = (unsaved) =>
+  invoke('set_unsaved', { unsaved })
