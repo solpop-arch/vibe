@@ -15,6 +15,7 @@ import {
   SHORTCUTS_VIEWER_VIEW, SHORTCUTS_VIEWER_VIEW_DIRTY, SHORTCUTS_VIEWER_DIFF,
   SHORTCUTS_VIEWER_EDIT, SHORTCUTS_VIEWER_EDIT_MD, SHORTCUTS_EXPLORER,
 } from './constants'
+import { isTabDirty, needsConfirm, addFileTabs, failureText } from './openRequest'
 
 // ── Sidebar resize ────────────────────────────────────────────────────────────
 const SIDEBAR_DEFAULT_WIDTH = 220
@@ -94,8 +95,13 @@ function App() {
   const closeSearchRef     = useRef(null)
   const externallyChangedRef = useRef(false)
   const activeFocusRef     = useRef('explorer')
+  const pendingActionRef   = useRef(null)
+  const openBusyRef        = useRef(false)
+  const heldOpenPlanRef    = useRef(null)
 
   const [rootReady, setRootReady]               = useState(false)
+  const [rootChecked, setRootChecked]           = useState(false)
+  const [openErrors, setOpenErrors]             = useState([])
   const [tabs, setTabs]                         = useState([])
   const [activeId, setActiveId]                 = useState(null)
   const [pendingAction, setPendingAction]       = useState(null)
@@ -129,6 +135,7 @@ function App() {
   const switchTabRelativeRef                    = useRef(null)
   activeIdRef.current = activeId
   tabsRef.current = tabs
+  pendingActionRef.current = pendingAction
 
   const active                                  = tabs.find(t => t.id === activeId) || null
   const selectedFile        = active?.file ?? null
@@ -370,6 +377,13 @@ function App() {
     catch (e) { console.error('Save failed:', e) }
   }, [])
 
+  const makeTab = (file) => ({
+    id: makeTabId(), file,
+    content: '', isEditing: false, editContent: '',
+    externallyChanged: false, diffMode: false,
+    nav: { stack: [file], index: 0 }, loading: true,
+  })
+
   const openOrSwitchToFile = useCallback((file) => {
     if (!file || file.isDirectory) return
     const existing = tabsRef.current.find(t => t.file?.path === file.path)
@@ -379,13 +393,8 @@ function App() {
       handleFocusChange('viewer')
       return
     }
-    const id = makeTabId()
-    const newTab = {
-      id, file,
-      content: '', isEditing: false, editContent: '',
-      externallyChanged: false, diffMode: false,
-      nav: { stack: [file], index: 0 }, loading: true,
-    }
+    const newTab = makeTab(file)
+    const { id } = newTab
     navScrollsByTabRef.current.set(id, [])
     setTabs(ts => [...ts, newTab])
     setActiveId(id)
@@ -440,6 +449,77 @@ function App() {
       default: console.warn('Unknown action:', action.type)
     }
   }, [handleFocusChange, closeTab, replaceActiveFile, setIsEditing, setExternallyChanged, updateTabById])
+
+  // Carry out a plan from Rust. Tabs are read through tabsRef, which is updated
+  // here as well because a project switch empties it before the next render.
+  const applyOpenPlan = async (plan) => {
+    if (plan.failed.length) setOpenErrors(plan.failed.map(failureText))
+    if (plan.project) {
+      try { await switchProject(plan.project) }
+      catch (e) { setOpenErrors([`폴더를 열지 못했습니다. ${plan.project} (${e})`]); return }
+      tabsRef.current = []
+    }
+    if (!plan.files.length) return
+    const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, plan.files, makeTab)
+    tabsRef.current = next
+    activeIdRef.current = id
+    added.forEach(t => navScrollsByTabRef.current.set(t.id, []))
+    setTabs(ts => [...ts, ...added])
+    setActiveId(id)
+    const opened = new Set(plan.files.map(f => f.path))
+    setChangedFiles(prev => new Set([...prev].filter(p => !opened.has(p))))
+    handleFocusChange('viewer')
+    added.forEach(t => fetchIntoTab(t.id, t.file))
+  }
+
+  // Handle queued open requests one at a time. While a dialog is up they stay
+  // queued in Rust and are picked up once it closes.
+  const pumpOpenRequests = async () => {
+    if (openBusyRef.current || pendingActionRef.current) return
+    openBusyRef.current = true
+    try {
+      while (!pendingActionRef.current) {
+        const plan = heldOpenPlanRef.current ?? await api.takeOpenRequest(loadProjects().map(p => p.path))
+        heldOpenPlanRef.current = null
+        if (!plan) break
+        // Another dialog opened while we were waiting: keep the plan for later.
+        if (pendingActionRef.current) { heldOpenPlanRef.current = plan; break }
+        if (needsConfirm(plan, tabsRef.current)) {
+          pendingActionRef.current = { type: 'openRequest', plan }
+          setPendingAction(pendingActionRef.current)
+          break
+        }
+        await applyOpenPlan(plan)
+      }
+    } catch (e) { console.error('Open request failed:', e) }
+    finally { openBusyRef.current = false }
+  }
+  const pumpOpenRequestsRef = useRef(pumpOpenRequests)
+  pumpOpenRequestsRef.current = pumpOpenRequests
+
+  // Save every unsaved tab before leaving the project; stop at the first failure.
+  const saveDirtyTabs = async () => {
+    for (const tab of tabsRef.current.filter(isTabDirty)) {
+      // The dialog plugin makes window.confirm asynchronous.
+      if (tab.externallyChanged && !await window.confirm(`${tab.file.name} was changed externally. Overwrite it with your edits?`)) return false
+      try { await api.writeFile(tab.file.path, tab.editContent) }
+      catch (e) { setOpenErrors([`저장하지 못했습니다. ${tab.file.path} (${e})`]); return false }
+      updateTabById(tab.id, { content: tab.editContent, externallyChanged: false })
+    }
+    return true
+  }
+
+  const resolveOpenRequest = async (action, save) => {
+    openBusyRef.current = true
+    setPendingAction(null)
+    pendingActionRef.current = null
+    try {
+      if (!save || await saveDirtyTabs()) await applyOpenPlan(action.plan)
+    } finally {
+      openBusyRef.current = false
+      pumpOpenRequestsRef.current()
+    }
+  }
 
   const requireClean = useCallback((action) => {
     if (isEditingRef.current && editContentRef.current !== fileContentRef.current) setPendingAction(action); else executeAction(action)
@@ -502,11 +582,18 @@ function App() {
   const closeViewer            = useCallback(() => requireClean({ type:'close' }), [requireClean])
   const focusExplorer          = useCallback(() => setActiveFocus('explorer'), [])
   const focusViewer            = useCallback(() => setActiveFocus('viewer'), [])
-  const handleUnsavedSave      = useCallback(async () => { const a = pendingAction; await saveFile(); executeAction(a) }, [saveFile, pendingAction, executeAction])
-  const handleUnsavedDiscard   = useCallback(() => executeAction(pendingAction), [pendingAction, executeAction])
+  const handleUnsavedSave      = async () => {
+    const a = pendingAction
+    if (a.type === 'openRequest') return resolveOpenRequest(a, true)
+    await saveFile(); executeAction(a)
+  }
+  const handleUnsavedDiscard   = () => pendingAction.type === 'openRequest'
+    ? resolveOpenRequest(pendingAction, false)
+    : executeAction(pendingAction)
 
   const handleEscapeKey = () => {
     if (aboutOpen) { setAboutOpen(false); return }
+    if (pendingActionRef.current?.type === 'openRequest') { setPendingAction(null); return }
     if (closeSearchRef.current?.()) return
     if (isEditingRef.current) { requireCleanRef.current({ type:'exitEdit' }); return }
     if (selectedFileRef.current) { requireCleanRef.current({ type:'close' }); return }
@@ -577,8 +664,23 @@ function App() {
     api.getRoot().then(r => {
       if (r) { const list = addProject(r); setProjects(list); getCurrentWindow().setTitle(`vibe. — ${basenameOf(r)}`) }
       setRootReady(!!r); setRootPath(r || '')
-    }).catch(() => setRootReady(false))
+    }).catch(() => setRootReady(false)).finally(() => setRootChecked(true))
   }, [])
+
+  // Open requests wait until the initial root is known, so it can't overwrite
+  // the project they pick. Listen first, then drain what arrived earlier.
+  useEffect(() => {
+    if (!rootChecked) return
+    let unlisten = null, unmounted = false
+    api.onOpenRequested(() => pumpOpenRequestsRef.current()).then(fn => {
+      if (unmounted) return fn()
+      unlisten = fn
+      pumpOpenRequestsRef.current()
+    })
+    return () => { unmounted = true; unlisten?.() }
+  }, [rootChecked])
+
+  useEffect(() => { if (!pendingAction && rootChecked) pumpOpenRequestsRef.current() }, [pendingAction])
   useEffect(() => { if (rootReady) { loadDashboard(); loadGitStatus(rootPath); loadLinkHealth() } }, [rootReady, loadDashboard, loadGitStatus, loadLinkHealth, rootPath])
 
   useEffect(() => {
@@ -682,14 +784,27 @@ function App() {
     if (path) await switchProject(path)
   }
 
+  const openErrorNotice = openErrors.length > 0 && (
+    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
+      <div style={{ fontSize:'12px', color:'var(--text)', lineHeight:1.6, wordBreak:'break-all' }}>
+        {openErrors.map(msg => <div key={msg}>{msg}</div>)}
+      </div>
+      <button onClick={() => setOpenErrors([])} style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'2px 8px', borderRadius:'4px', fontSize:'11px', fontFamily:FONT_UI, flexShrink:0 }}>닫기</button>
+    </div>
+  )
+
   if (!rootReady) {
-    return <NoRootScreen projects={projects} onOpen={switchProject} onPick={handlePickFolder} onProjectsChange={setProjects} />
+    return (<>
+      {openErrorNotice}
+      <NoRootScreen projects={projects} onOpen={switchProject} onPick={handlePickFolder} onProjectsChange={setProjects} />
+    </>)
   }
 
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+      {openErrorNotice}
 
       {pendingAction && (
         <div style={{ position:'fixed', inset:0, background:'rgba(26,22,18,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>

@@ -2,10 +2,12 @@ mod commands;
 pub mod constants;
 mod error;
 pub mod link_index;
+mod open_request;
 mod state;
 pub mod watcher;
 
-use commands::{dialog, file_ops, git, link_index as link_index_cmd, shell, watcher_cmd};
+use commands::{dialog, file_ops, git, link_index as link_index_cmd, open_cmd, shell, watcher_cmd};
+use open_request::OpenQueue;
 use state::AppState;
 use tauri::Manager;
 use tauri_plugin_cli::CliExt;
@@ -15,12 +17,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_cli::init())
         .manage(AppState::new())
+        .manage(OpenQueue::default())
         .setup(|app| {
-            // Handle CLI argument: `vibe /path/to/project`
+            // Handle CLI argument: `vibe /path/to/project` or `vibe /path/to/file`
             if let Ok(matches) = app.cli().matches() {
                 if let Some(arg) = matches.args.get("path") {
                     if let serde_json::Value::String(val) = &arg.value {
-                        if !val.is_empty() {
+                        if std::path::Path::new(val).is_dir() {
                             let state = app.state::<AppState>();
                             let handle = app.handle().clone();
                             let _ = watcher_cmd::set_root_internal(
@@ -28,6 +31,8 @@ pub fn run() {
                                 &state,
                                 handle,
                             );
+                        } else if !val.is_empty() {
+                            app.state::<OpenQueue>().push([val.into()]);
                         }
                     }
                 }
@@ -54,7 +59,15 @@ pub fn run() {
             link_index_cmd::get_orphan_docs,
             link_index_cmd::get_graph_data,
             shell::open_external,
+            open_cmd::take_open_request,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // Files and folders sent by the OS (Finder, `open -a`).
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                open_cmd::receive(_app, urls.iter().filter_map(|u| u.to_file_path().ok()));
+            }
+        });
 }

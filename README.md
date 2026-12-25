@@ -60,8 +60,17 @@ Open the app and pick a folder. Or launch from the terminal:
 ```bash
 vibe /path/to/project    # Open a specific folder
 vibe .                   # Open current directory
+vibe /path/to/file.md    # Open a file in a tab
 vibe                     # Folder picker dialog
 ```
+
+On macOS another program can hand a file or folder to the app, whether or not it is already running:
+
+```bash
+open -a vibe /path/to/file.md
+```
+
+A file opens in the current project if it is inside it. Otherwise vibe switches to the deepest registered project that contains it, or else to its folder, and asks first if a tab has unsaved edits. A folder opens as a project. The `vibe` command handles its argument only when it starts a new app; to send files to a running one, use `open -a`.
 
 <br>
 

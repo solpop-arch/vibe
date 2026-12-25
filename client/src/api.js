@@ -58,6 +58,12 @@ export const getGraphData = () =>
 export const openExternal = (url) =>
   invoke('open_external', { url })
 
+export const takeOpenRequest = (registered) =>
+  invoke('take_open_request', { registered })
+
+export const onOpenRequested = (callback) =>
+  listen('open-requested', () => callback())
+
 export const onFileChanged = (callback) =>
   listen('file-changed', (event) => callback(event.payload))
 

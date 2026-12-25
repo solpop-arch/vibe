@@ -4,3 +4,4 @@ pub mod dialog;
 pub mod git;
 pub mod link_index;
 pub mod shell;
+pub mod open_cmd;

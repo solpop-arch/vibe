@@ -49,6 +49,7 @@ vibe/
 │   ├── src/
 │   │   ├── main.jsx                 # React DOM entry
 │   │   ├── App.jsx                  # state management, layout, global keys
+│   │   ├── openRequest.js           # open-request decisions (confirm, tabs)
 │   │   ├── api.js                   # all invoke() calls (Rust ↔ JS bridge)
 │   │   ├── constants.js             # shared constants, helpers, styles
 │   │   └── components/
@@ -70,11 +71,13 @@ vibe/
 │   │   ├── state.rs                 # AppState (root + watcher behind Mutex)
 │   │   ├── error.rs                 # AppError enum (thiserror + Serialize)
 │   │   ├── constants.rs             # IGNORED directory list
+│   │   ├── open_request.rs          # open-request queue, project choice
 │   │   ├── commands/
 │   │   │   ├── mod.rs               # command module exports
 │   │   │   ├── file_ops.rs          # file CRUD, list_all_files, read_image
 │   │   │   ├── git.rs               # git_status, git_diff (libgit2)
 │   │   │   ├── watcher_cmd.rs       # set_root, get_root
+│   │   │   ├── open_cmd.rs          # OS open events, take_open_request
 │   │   │   └── dialog.rs            # pick_folder (native async)
 │   │   └── watcher/
 │   │       ├── mod.rs               # spawn_watcher, event filtering
@@ -142,6 +145,7 @@ pub enum AppError {
 | `read_image` | file_ops | 이미지 → `data:<mime>;base64,...` (≤10MB). Markdown 이미지용. |
 | `set_root` | watcher_cmd | 프로젝트 루트 설정 + watcher 시작. |
 | `get_root` | watcher_cmd | 현재 루트 경로 반환. |
+| `take_open_request` | open_cmd | 담아 둔 파일·폴더 열기 요청을 꺼내 `{ project, files, failed }` 로 반환. |
 | `pick_folder` | dialog | 네이티브 폴더 선택 다이얼로그 (async). |
 | `git_status` | git | 브랜치명 + dirty 파일 목록 (상대경로 → 상태). |
 | `git_diff` | git | 특정 파일의 hunk-level diff (context 3줄). |
@@ -320,6 +324,8 @@ pickFolder()                       →  invoke('pick_folder')
 gitStatus()                        →  invoke('git_status')
 gitDiff(path)                      →  invoke('git_diff', ...)
 onFileChanged(callback)            →  listen('file-changed', ...)
+takeOpenRequest(registered)        →  invoke('take_open_request', ...)
+onOpenRequested(callback)          →  listen('open-requested', ...)
 ```
 
 ### 4.5 `constants.js` — Shared Constants
@@ -367,6 +373,25 @@ User clicks "폴더 열기"
     → setRefreshKey(k+1) → Explorer re-fetches
     → loadDashboard() + loadGitStatus()
 ```
+
+### 5.1.1 파일·폴더 바로 열기
+
+```
+CLI `vibe <file>` (첫 실행)  ─┐
+macOS `open -a vibe <path>`  ─┴→ OpenQueue (Rust)  ──emit "open-requested"──▶ JS
+  (RunEvent::Opened)              화면이 준비되기 전 요청도 여기 남는다
+
+JS: 시작 시 getRoot 뒤, 그리고 알림마다  take_open_request(등록 프로젝트)
+  → plan_open: 마지막 대상이 폴더면 그 폴더가 프로젝트.
+    파일이면 모두를 담는 곳을 차례로 — 지금 프로젝트 → 가장 깊은 등록 프로젝트
+    → 주어진 파일이 든 폴더. 없으면 마지막 파일 기준, 밖의 파일은 failed.
+  → 프로젝트를 바꿔야 하고 저장 안 한 탭이 있으면 확인 창 (저장 / 버리기 / 취소)
+  → switchProject → 탭 추가 → 마지막 파일 표시
+```
+
+- 경로 비교는 문자열이 아니라 파일 시스템 항목(dev, inode)으로 한다 — 심볼릭 링크, NFC/NFD, 대소문자. Windows는 canonicalize 비교.
+- 파일 읽기는 기존 커맨드 그대로다. `validate_path` 경계는 같고, 프로젝트 밖 파일은 루트를 바꾼 뒤 읽는다.
+- `vibe <folder>` 는 setup에서 바로 `set_root`.
 
 ### 5.2 파일 변경 감지
 
@@ -471,7 +496,7 @@ cd client && npm run build           # dist/ 출력
 **App Config** (`tauri.conf.json`):
 - identifier: `com.vibe.app`
 - window: 1280×800, min 800×500
-- CLI: `vibe /path/to/project` (optional positional arg)
+- CLI: `vibe [path]` — 폴더는 프로젝트로, 파일은 탭으로 연다. 첫 실행 인자만 처리하며, macOS에서 켜진 앱에는 `open -a` 로 보낸다. 파일 연결(`fileAssociations`)은 등록하지 않는다
 - icons: 32/128/256px PNG + ICNS + ICO
 
 ---
