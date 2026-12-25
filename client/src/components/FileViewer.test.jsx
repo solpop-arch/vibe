@@ -203,11 +203,11 @@ describe('FileViewer markdown', () => {
     fireEvent.click(screen.getByText('Edit'))
     expect(screen.getByRole('textbox')).toBeTruthy()
   })
-  it('Cmd+P toggles between edit and preview', () => {
+  it('Cmd+Shift+V toggles between edit and preview', () => {
     md({ isEditing: true, editContent: 'draft' })
-    key('p', { metaKey: true })
+    key('v', { metaKey: true, shiftKey: true })
     expect(screen.queryByRole('textbox')).toBeNull()
-    key('p', { metaKey: true })
+    key('v', { metaKey: true, shiftKey: true })
     expect(screen.getByRole('textbox')).toBeTruthy()
   })
   it('Tab on a list item is owned by the outliner (indents instead of inserting spaces)', () => {

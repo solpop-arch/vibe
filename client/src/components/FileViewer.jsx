@@ -1,3 +1,4 @@
+import { matchShortcut } from '../shortcuts'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { List as VirtualList } from 'react-window'
@@ -238,6 +239,7 @@ const FileViewer = ({
   useEffect(() => {
     if (!isFocused || isEditing || !diffMode) return
     const handle = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       const k = resolveKey(e.key)
       if (e.shiftKey && k === 'd') { e.preventDefault(); setDiffSideBySide(p => !p) }
       else if (k === 'v' || k === 'd') { e.preventDefault(); onExitDiff() }
@@ -250,7 +252,7 @@ const FileViewer = ({
   useEffect(() => {
     if (!isEditing || !isMd) return
     const handle = (e) => {
-      if ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 'p') { e.preventDefault(); changeMdTab(p => p === 'edit' ? 'preview' : 'edit') }
+      if (matchShortcut(e, 'preview')) { e.preventDefault(); changeMdTab(p => p === 'edit' ? 'preview' : 'edit') }
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)

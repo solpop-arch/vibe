@@ -66,8 +66,7 @@ describe('shortcut list', () => {
   // Wiring a new key into the app removes its `pending` mark and adds a press below.
   it('names the keys the app does not handle yet', () => {
     expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([
-      'quickOpen', 'changes', 'nextChange', 'prevChange',
-      'reopenTab', 'nextTab', 'prevTab', 'focusTree', 'fold', 'trash', 'preview',
+      'fold', 'trash',
     ])
   })
 })
@@ -103,6 +102,16 @@ describe('the listed keys, pressed in the app', () => {
     await press('projectN', 1)
     expect(api.setRoot).toHaveBeenCalledWith('/s')
   })
+  it('opens and closes quick open and focuses the file tree', async () => {
+    const utils = await start()
+    await press('quickOpen')
+    expect(utils.getByRole('dialog', { name: 'Open file' })).toBeTruthy()
+    await press('quickOpen')
+    expect(utils.queryByRole('dialog', { name: 'Open file' })).toBeNull()
+    await press('sidebar')
+    await press('focusTree')
+    expect(utils.getByLabelText('Switch project: r').closest('[style*=visibility]').style.visibility).toBe('visible')
+  })
   it('tree, reading and editing keys, then closing the tab', async () => {
     const utils = await start()
     const explorer = utils.getByLabelText('Switch project: r').closest('[tabindex="0"]')
@@ -129,8 +138,7 @@ describe('the listed keys, pressed in the app', () => {
 describe('StatusBar and HelpPanel', () => {
   it('the bar shows only active keys of the situation and where you are, with nothing to press', () => {
     const utils = render(<StatusBar context="view" path="docs/a.md" lineCount={117} branch="main" state="Unsaved" />)
-    expect(utils.container.textContent).toBe('EEdit⌘FSearch?Shortcuts⎇ main · docs/a.md · 117 linesUnsaved')
-    expect(utils.container.textContent).not.toContain('Open file')
+    expect(utils.container.textContent).toBe('EEdit⌘FSearch⌘POpen file?Shortcuts⎇ main · docs/a.md · 117 linesUnsaved')
     expect(utils.container.querySelector('button, a, [tabindex]')).toBeNull()
   })
   const help = (props) => render(<HelpPanel theme="light" palette="indigo" onTheme={() => {}} onPalette={() => {}} onClose={() => {}} version="1.2.0" {...props} />)

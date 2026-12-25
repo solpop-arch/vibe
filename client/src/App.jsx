@@ -4,6 +4,8 @@ import { getVersion } from '@tauri-apps/api/app'
 import * as api from './api'
 import FileExplorer from './components/FileExplorer'
 import FileViewer from './components/FileViewer'
+import QuickOpen from './components/QuickOpen'
+import { buildChangedList } from './components/ChangedFiles'
 import TabBar from './components/TabBar'
 import ProjectSwitcher, { CollapsedLead } from './components/ProjectSwitcher'
 import StatusBar from './components/StatusBar'
@@ -103,6 +105,11 @@ function App() {
   const [theme, setTheme]                       = useState(() => localStorage.getItem('vibe-theme') || 'light')
   const [palette, setPalette]                   = useState(loadPalette)
   const [helpOpen, setHelpOpen]                 = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [fileIndex, setFileIndex] = useState(null)
+  const closedTabsRef = useRef(new Map())
+  const dashboardReturnRef = useRef(null)
+  const dashboardFocusRef = useRef(null)
   const [switcherOpen, setSwitcherOpen]         = useState(false)
   const [appVersion, setAppVersion]             = useState('')
   const [rootPath, setRootPath]                 = useState('')
@@ -336,6 +343,7 @@ function App() {
         const parentDir = slashIdx >= 0 ? rel.slice(0, slashIdx) : null
         return { ...f, parentDir, relDir: slashIdx >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : null }
       })
+      setFileIndex({ files: allFiles, partial: !!result.shallow })
       const totalFolders = result.totalFolders || 0
       const extCounts = {}, docs = []
       allFiles.forEach(file => {
@@ -505,7 +513,14 @@ function App() {
       else activate(remaining[Math.min(idx, remaining.length - 1)].id)
     }
   }, [activate, commitTabs, handleFocusChange])
-  const closeTab = useCallback((id) => dropTabs(t => t.id === id), [dropTabs])
+  const closeTab = useCallback((id) => {
+    const tab = tabsRef.current.find(t => t.id === id)
+    if (tab) {
+      const history = closedTabsRef.current.get(rootPathRef.current) || []
+      closedTabsRef.current.set(rootPathRef.current, [...history, tab.file].slice(-20))
+    }
+    dropTabs(t => t.id === id)
+  }, [dropTabs])
 
   const restoreProjectTabs = useCallback(async (path, project) => {
     const savedState = loadProjectState(path)
@@ -573,7 +588,7 @@ function App() {
     navScrollsByTabRef.current = new Map()
     seenRef.current = new Map(); savedPathsRef.current = new Set()
     setChangedFiles(new Set()); setRecentChanges([])
-    setDashboardData(null)
+    setDashboardData(null); setFileIndex(null); setQuickOpen(false); dashboardReturnRef.current = null
     setBrokenLinks([]); setOrphanDocs([]); setGraphData(null)
     setGitInfo({ isRepo: false, branch: null, filesByAbs: new Map(), dirtyCount: 0 })
     setExplorerFocused(false)
@@ -808,7 +823,10 @@ function App() {
     if (idx < 0) return
     activate(ts[(idx + delta + ts.length) % ts.length].id)
   }
-  const toggleSidebar          = useCallback(() => setSidebarVisible(p => !p), [])
+  const toggleSidebar = () => {
+    if (sidebarVisible && explorerRef.current?.contains(document.activeElement)) handleFocusChange('viewer')
+    setSidebarVisible(p => !p)
+  }
   const enterEditMode          = () => updateTabById(activeIdRef.current, startEdit)
   const enterDiffMode          = useCallback(() => setDiffMode(true), [setDiffMode])
   const exitDiffMode           = useCallback(() => setDiffMode(false), [setDiffMode])
@@ -831,11 +849,12 @@ function App() {
   const handleEscapeKey = () => {
     if (helpOpen) { setHelpOpen(false); return }
     if (switcherOpen) { setSwitcherOpen(false); return }
+    if (quickOpen) { setQuickOpen(false); return }
     if (closeSearchRef.current?.()) return
     const tab = findTab(activeIdRef.current)
     if (tab?.isEditing) { exitEditMode(); return }
-    if (tab) { closeViewer(); return }
-    handleFocusChange('explorer')
+    if (tab?.diffMode) { exitDiffMode(); return }
+    if (sidebarVisible) handleFocusChange('explorer')
   }
   handleEscapeKeyRef.current = handleEscapeKey
 
@@ -850,7 +869,7 @@ function App() {
 
   const handleViewerKey = (e) => {
     const tab = findTab(activeIdRef.current)
-    if (!tab || tab.isEditing) return false
+    if (!tab || tab.isEditing || e.metaKey || e.ctrlKey || e.altKey) return false
     const t = e.target
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return false
     const k = resolveKey(e.key)
@@ -1032,7 +1051,42 @@ function App() {
   const handleKey = (e) => {
     const key = resolveKey(e.key)
     const mod = e.metaKey || e.ctrlKey
-    if (matchShortcut(e, 'addFolder')) {
+    const panelOpen = switcherOpen || quickOpen || helpOpen || blocked()
+    if (panelOpen && (matchShortcut(e, 'closeTab') || matchShortcut(e, 'reopenTab') || matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab'))) { e.preventDefault(); return }
+    if (matchShortcut(e, 'quickOpen') && rootReady && !blocked()) {
+      e.preventDefault(); setSwitcherOpen(false); setHelpOpen(false); setQuickOpen(o => !o)
+    }
+    else if (matchShortcut(e, 'changes') && !panelOpen) { e.preventDefault(); showChanged() }
+    else if ((matchShortcut(e, 'nextChange') || matchShortcut(e, 'prevChange')) && !panelOpen) {
+      e.preventDefault()
+      const ordered = buildChangedList(gitInfo, recentChanges, dashboardData?.fileTimes).filter(f => f.state !== 'deleted')
+      if (ordered.length) {
+        const index = ordered.findIndex(f => f.path === selectedFileRef.current?.path)
+        const delta = matchShortcut(e, 'nextChange') ? 1 : -1
+        const item = ordered[index < 0 ? (delta > 0 ? 0 : ordered.length - 1) : (index + delta + ordered.length) % ordered.length]
+        const wasDiff = findTab(activeIdRef.current)?.diffMode
+        handleFileSelect({ path: item.path, name: item.name, isDirectory: false })
+        if (wasDiff) updateTabById(activeIdRef.current, t => t.isEditing ? t : { ...t, diffMode: true })
+      }
+    }
+    else if (matchShortcut(e, 'focusTree') && !panelOpen) { e.preventDefault(); setSidebarVisible(true); handleFocusChange('explorer') }
+    else if ((matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')) && !panelOpen) { e.preventDefault(); switchTabRelative(matchShortcut(e, 'nextTab') ? 1 : -1) }
+    else if (matchShortcut(e, 'reopenTab') && !panelOpen) {
+      e.preventDefault()
+      const project = projectRef.current
+      const history = closedTabsRef.current.get(rootPathRef.current) || []
+      ;(async () => {
+        while (history.length && project === projectRef.current) {
+          const file = history.pop()
+          if (tabsRef.current.some(t => t.file.path === file.path)) continue
+          const disk = await readDisk(file.path)
+          if (project !== projectRef.current) return
+          if (disk.error != null) continue
+          handleFileSelect(file); return
+        }
+      })()
+    }
+    else if (matchShortcut(e, 'addFolder')) {
       e.preventDefault()
       setSwitcherOpen(false)
       handlePickFolder()
@@ -1040,7 +1094,7 @@ function App() {
     else if (matchShortcut(e, 'projects')) {
       if (!rootReady) return
       e.preventDefault()
-      setHelpOpen(false)
+      setHelpOpen(false); setQuickOpen(false)
       setSwitcherOpen(o => !o)
     }
     else if (matchShortcut(e, 'sidebar')) { e.preventDefault(); toggleSidebar() }
@@ -1063,7 +1117,7 @@ function App() {
     }
     else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
     else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
-    else if (mod && key === 'f' && activeFocusRef.current === 'viewer' && selectedFileRef.current && !findTab(activeIdRef.current)?.isEditing) { e.preventDefault(); openSearchRef.current?.() }
+    else if (matchShortcut(e, 'find') && !panelOpen && selectedFileRef.current && !findTab(activeIdRef.current)?.isEditing && !findTab(activeIdRef.current)?.diffMode) { e.preventDefault(); openSearchRef.current?.() }
     else if (mod && key === 'w') {
       // Tab-aware close: shut the active tab if one is open, otherwise quit the app.
       e.preventDefault()
@@ -1086,9 +1140,25 @@ function App() {
   }
   handleKeyRef.current = handleKey
   useEffect(() => {
+    if (!(switcherOpen || quickOpen || helpOpen || pendingAction || questions.length)) return
+    const hold = (e) => {
+      if (matchShortcut(e, 'closeTab') || matchShortcut(e, 'reopenTab') || matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')) {
+        e.preventDefault(); e.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', hold, true)
+    return () => window.removeEventListener('keydown', hold, true)
+  }, [switcherOpen, quickOpen, helpOpen, pendingAction, questions])
+  useEffect(() => {
     const handle = (e) => handleKeyRef.current(e)
+    const tabCapture = (e) => {
+      if (matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')) {
+        handleKeyRef.current(e); e.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', tabCapture, true)
     window.addEventListener('keydown', handle)
-    return () => window.removeEventListener('keydown', handle)
+    return () => { window.removeEventListener('keydown', tabCapture, true); window.removeEventListener('keydown', handle) }
   }, [])
 
   const isMd = selectedFile?.name.split('.').pop() === 'md'
@@ -1106,14 +1176,16 @@ function App() {
     if (rootPath) saveProjectState(rootPath, { expanded })
   }, [rootPath])
   const showChanged = useCallback(() => {
-    activate(null)
+    if (activeIdRef.current) { dashboardReturnRef.current = activeIdRef.current; activate(null) }
+    else if (dashboardReturnRef.current && findTab(dashboardReturnRef.current)) { activate(dashboardReturnRef.current); handleFocusChange('viewer'); return }
+    setTimeout(() => dashboardFocusRef.current?.querySelector('[data-row]')?.focus(), 0)
     setExplorerFocused(false)
     if (document.activeElement instanceof HTMLElement && explorerRef.current?.contains(document.activeElement)) {
       document.activeElement.blur()
     }
-  }, [activate])
+  }, [activate, handleFocusChange])
   const toggleSwitcher = useCallback(() => {
-    setHelpOpen(false)
+    setHelpOpen(false); setQuickOpen(false)
     setSwitcherOpen(o => !o)
   }, [])
   const openHelp = useCallback(() => {
@@ -1167,6 +1239,7 @@ function App() {
   return (
     <div style={{ display:'flex', flexDirection:'column', width:'100%', height:'100vh', background:'var(--bg)', overflow:'hidden' }}>
 
+      {quickOpen && <QuickOpen files={fileIndex?.files || []} loading={!fileIndex} partial={fileIndex?.partial} rootPath={rootPath} gitFiles={gitInfo.filesByAbs} openPaths={new Set(tabs.map(t => t.file.path))} currentPath={selectedFile?.path} onOpen={handleFileSelect} onClose={() => setQuickOpen(false)} />}
       {switcherOpen && (
         <ProjectSwitcher
           projects={projects}
@@ -1210,7 +1283,7 @@ function App() {
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={sidebarVisible && activeFocus === 'explorer' && !quickOpen && !switcherOpen && !helpOpen} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
         </div>
 
         {sidebarVisible && (
@@ -1251,7 +1324,7 @@ function App() {
               <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={active.error ?? fileContent} readOnly={!!(active.error || active.loading)} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
             </div>
           ) : (
-            <div style={{ flex:1, display:'flex', flexDirection:'column', overflow:'hidden' }}>
+            <div ref={dashboardFocusRef} style={{ flex:1, display:'flex', flexDirection:'column', overflow:'hidden' }}>
               <ProjectDashboard data={dashboardData} recentChanges={recentChanges} brokenLinks={brokenLinks} orphanDocs={orphanDocs} graphData={graphData} onFileOpen={handleFileSelect} onRefresh={refreshAll} refreshing={refreshing} justRefreshed={justRefreshed} gitInfo={gitInfo} />
             </div>
           )}

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Open files by name or path with ⌘P; markdown preview now uses ⌘⇧V.
+- Navigate changed files and reopen closed tabs with keyboard shortcuts. Escape now returns focus to the file tree instead of closing a tab.
+
 ### Added
 - Open files directly — `open -a vibe <file or folder>` on macOS and `vibe <file>` on first launch; a file outside the current project switches to the deepest registered project holding it (else its folder), after asking about unsaved tabs
 - Per-project memory — open tabs, the active tab and expanded folders are restored when returning to a project, and launching without a folder reopens the last project

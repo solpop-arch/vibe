@@ -249,6 +249,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
   useEffect(() => {
     if (!isFocused || naming.active) return
     const handle = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
       const key = resolveKey(e.key)
       if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(p => Math.min(visibleItems.length - 1, p + 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex(p => Math.max(0, p - 1)) }
