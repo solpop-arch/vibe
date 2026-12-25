@@ -28,8 +28,8 @@ export function CollapsibleSection({ id, label, summary, defaultOpen = false, di
       {divider && <hr style={DIVIDER} />}
       <div>
         <button onClick={toggle} aria-expanded={open}
-          style={{ ...SECTION_LABEL, marginBottom: open ? '8px' : 0, display:'flex', alignItems:'center', gap:'8px', width:'100%', background:'none', border:'none', padding:0, cursor:'pointer', textAlign:'left' }}>
-          <span style={{ fontSize:'8px', opacity:0.5, display:'inline-block', transform: open ? 'rotate(0)' : 'rotate(-90deg)', transition:'transform 150ms' }}>▼</span>
+          style={{ ...SECTION_LABEL, minWidth:'24px', minHeight:'24px', marginBottom: open ? '8px' : 0, display:'flex', alignItems:'center', gap:'8px', width:'100%', background:'none', border:'none', padding:0, cursor:'pointer', textAlign:'left' }}>
+          <span style={{ fontSize:'11px', opacity:0.5, display:'inline-block', transform: open ? 'rotate(0)' : 'rotate(-90deg)', transition:'transform 150ms' }}>▼</span>
           <span>{label}</span>
           {summary && <span style={{ fontFamily:FONT_MONO, textTransform:'none', letterSpacing:0, fontSize:'11px' }}>{summary}</span>}
         </button>

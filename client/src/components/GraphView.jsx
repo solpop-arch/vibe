@@ -154,7 +154,7 @@ function GraphView({ data, onNodeClick }) {
       <div
         style={{
           position: 'absolute', top: 8, right: 10,
-          fontSize: '10px', color: 'var(--muted)',
+          fontSize: '11px', color: 'var(--muted)',
           textTransform: 'uppercase', letterSpacing: '0.06em',
           pointerEvents: 'none', opacity: 0.75,
         }}

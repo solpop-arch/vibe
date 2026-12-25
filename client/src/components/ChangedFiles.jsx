@@ -19,7 +19,7 @@ export function buildChangedList(gitInfo, recentChanges, fileTimes) {
 
 const rowStyle = { display:'flex', alignItems:'center', gap:'8px', padding:'5px 8px' }
 const ageStyle = { fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flexShrink:0 }
-const moreStyle = { ...rowStyle, background:'none', border:'none', cursor:'pointer', textAlign:'left', fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)' }
+const moreStyle = { ...rowStyle, background:'none', border:'none', cursor:'pointer', textAlign:'left', fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', minWidth:'24px', minHeight:'24px' }
 
 // Rows are one stop for Tab; ↑↓ Home End move between them and Enter opens.
 // The keys stay here: the file tree listens on window for the same ones.
@@ -70,7 +70,7 @@ export default function ChangedFiles({ gitInfo, recentChanges, fileTimes, onFile
                 {...(gone ? {} : row(stops.indexOf(item), () => onFileOpen({ path: item.path, name: item.name, isDirectory: false })))}
                 draggable={!gone} onDragStart={gone ? undefined : drag(item.path)}
                 style={{ ...rowStyle, cursor: gone ? 'default' : 'pointer', opacity: gone ? 0.6 : 1 }}>
-                {badge && <span title={gitStateLabel(item.state)} style={{ fontFamily:FONT_MONO, fontSize:'9px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>}
+                {badge && <span title={gitStateLabel(item.state)} style={{ fontFamily:FONT_MONO, fontSize:'11px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>}
                 <span style={{ fontSize:'13px', color:'var(--text)', textDecoration: gone ? 'line-through' : 'none', whiteSpace:'nowrap' }}>{item.name}</span>
                 {dir && <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{dir}/</span>}
                 {!dir && <span style={{ flex:1 }} />}

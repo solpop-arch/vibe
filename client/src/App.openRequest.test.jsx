@@ -55,7 +55,7 @@ async function startWithUnsavedTab() {
   fireEvent.click(screen.getByText('edit'))
   fireEvent.click(screen.getByText('type'))
   await send(plan('/other', '/other/b.md'))
-  await screen.findByText('You have unsaved changes.')
+  await screen.findByText(/^Save changes to /)
 }
 
 describe('open requests', () => {
@@ -94,7 +94,7 @@ describe('open requests', () => {
     await startWithUnsavedTab()
     fireEvent.keyDown(window, { key: 'Escape' })
     await act(async () => {})
-    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
+    expect(screen.queryByText(/^Save changes to /)).toBeNull()
     expect(api.setRoot).not.toHaveBeenCalled()
     expect(screen.getByTestId('content').textContent).toBe('typed')
   })

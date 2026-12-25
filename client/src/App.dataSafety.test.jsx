@@ -56,7 +56,7 @@ vi.mock('./components/FileViewer', () => ({
 let disk, changed, queue, notify
 const file = (path) => ({ name: path.split('/').pop(), path })
 const A = '/cur/a.md', B = '/cur/b.md'
-const DIALOG = 'You have unsaved changes.'
+const DIALOG = /^Save changes to /
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -412,11 +412,12 @@ describe('S13 saving and markers', () => {
 })
 
 // The explorer selects the file shown in the viewer.
-const explorerKey = async (key) => {
+const TRASH = ['Backspace', { metaKey: true }]
+const explorerKey = async (key, opts) => {
   const explorer = screen.getByRole('tree', { name: 'Files' }).closest('[tabindex="0"]')
   await act(async () => { explorer.focus() })
   await tick()
-  await press(key)
+  await press(key, opts)
 }
 const renameTo = async (name) => {
   await explorerKey('r')
@@ -429,7 +430,7 @@ const renameTo = async (name) => {
 describe('S14 deleting and renaming open files', () => {
   it('closes the tab of a deleted file', async () => {
     await start(B, A)
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     await click('Move to Trash')
     expect(screen.queryByText('tab a.md')).toBeNull()
     expect(screen.getByText('tab b.md')).not.toBeNull()
@@ -446,7 +447,7 @@ describe('S14 deleting and renaming open files', () => {
   it('asks about unsaved text before deleting, and cancel keeps the file', async () => {
     await start()
     await editAndType()
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     await click('Move to Trash')
     expect(dialog()).not.toBeNull()
     await click('Cancel')
@@ -598,7 +599,7 @@ describe('R1 late reads and writes', () => {
     await start()
     const write = hold(api.writeFile)
     await click('tick-1')
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     await click('Move to Trash')
     expect(api.deleteItem).not.toHaveBeenCalled()
     await write.release()
@@ -760,7 +761,7 @@ describe('R7 editing while a checkbox is being saved', () => {
 describe('R8 own deletes and renames are not changes', () => {
   it('stays quiet about a deleted file', async () => {
     await start()
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     await click('Move to Trash')
     await emit(A)
     expect(text('pulse')).not.toContain(A)
@@ -778,7 +779,7 @@ describe('R8 own deletes and renames are not changes', () => {
 
   it('still reports a file that someone creates again', async () => {
     await start()
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     await click('Move to Trash')
     disk.set(A, 'again')
     await emit(A)
@@ -848,7 +849,7 @@ describe('R11 Cancel is the default answer', () => {
 
   it('for deleting, and the explorer keys are held meanwhile', async () => {
     await start()
-    await explorerKey('d')
+    await explorerKey(...TRASH)
     expect(document.activeElement).toBe(button('Cancel'))
     await press('r')
     expect(screen.queryByRole('textbox')).toBeNull()

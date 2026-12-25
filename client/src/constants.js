@@ -72,7 +72,7 @@ export const isHiddenFile = (f) => f.name.startsWith('.') || f.parentDir?.starts
 export const basenameOf = (p) => p.split('/').pop()
 export const makeRecentEntry = (path, time) => ({ path, name: basenameOf(path), time, lineCount: 0 })
 
-export const SECTION_LABEL = { fontSize:'10px', fontWeight:500, textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--muted)', marginBottom:'8px' }
+export const SECTION_LABEL = { fontSize:'11px', fontWeight:500, textTransform:'uppercase', letterSpacing:'0.1em', color:'var(--muted)', marginBottom:'8px' }
 export const DIVIDER = { border:'none', borderTop:'1px solid var(--border)', margin:0 }
 
 // ── Virtualized code row styles ──────────────────────────────────────────────

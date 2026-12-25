@@ -14,6 +14,12 @@ const sources = () => ['.', 'components', 'hooks'].flatMap(dir =>
   readdirSync(resolve(SRC, dir))
     .filter(f => /\.(js|jsx)$/.test(f) && !f.includes('.test.'))
     .map(f => [`${dir}/${f}`, read(`${dir}/${f}`)]))
+// Everything that can paint text, CSS included. The link graph labels its own
+// nodes and is the one place allowed smaller type.
+const textSources = () => ['.', 'components', 'hooks'].flatMap(dir =>
+  readdirSync(resolve(SRC, dir))
+    .filter(f => /\.(js|jsx|css)$/.test(f) && !f.includes('.test.'))
+    .map(f => [`${dir}/${f}`, read(`${dir}/${f}`)]))
 
 describe('P1 bundled fonts', () => {
   it('loads nothing from outside and keeps the CSP as it was', () => {
@@ -136,6 +142,19 @@ describe('P7 colors', () => {
       if (name.endsWith('ViewerHeader.jsx')) continue  // the disabled back/forward arrows are meant to be faint
       expect(text, name).not.toMatch(/(?<![-\w])color:\s*'var\(--border\)'/)
     }
+  })
+})
+
+describe('P9 readable type', () => {
+  it('paints no text below 11px outside the link graph', () => {
+    const small = []
+    for (const [name, text] of textSources()) {
+      if (name.endsWith('GraphView.jsx')) continue
+      for (const m of text.matchAll(/(?:fontSize|font-size)\s*['"]?\s*[,:]\s*['"]?(\d+(?:\.\d+)?)px/g)) {
+        if (parseFloat(m[1]) < 11) small.push(`${name}: ${m[0]}`)
+      }
+    }
+    expect(small).toEqual([])
   })
 })
 

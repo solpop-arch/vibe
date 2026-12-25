@@ -97,7 +97,7 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
         </div>
         <div style={{ display:'flex', alignItems:'center', flexWrap:'wrap', gap:'4px 14px', padding:'10px 24px', borderTop:'1px solid var(--border)', fontSize:'11px', color:'var(--muted)', flexShrink:0 }}>
           {['added', 'untracked', 'modified', 'deleted', 'renamed'].map(state => (
-            <span key={state}><span aria-hidden="true" style={{ color:gitBadgeFor(state).color, marginRight:'4px', fontSize:'9px' }}>●</span>{gitStateLabel(state)}</span>
+            <span key={state}><span aria-hidden="true" style={{ color:gitBadgeFor(state).color, marginRight:'4px', fontSize:'11px' }}>●</span>{gitStateLabel(state)}</span>
           ))}
           <span style={{ flex:1 }} />
           <span style={{ fontFamily:FONT_MONO }}>vibe{version ? ` v${version}` : ''}</span>

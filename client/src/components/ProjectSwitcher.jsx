@@ -30,7 +30,7 @@ export function ProjectButton({ name, open, onToggle, compact }) {
   return (
     <button data-list-trigger onClick={onToggle} aria-haspopup="dialog" aria-expanded={!!open}
       aria-label={`Switch project: ${nfc(name)}`} title={`${nfc(name)} — switch project (⌘O)`} {...HOVER}
-      style={{ ...PLAIN, display:'flex', alignItems:'center', gap:'6px', padding:'0 8px', borderRadius:'6px', minWidth:0, color:'var(--text)', fontWeight:600,
+      style={{ ...PLAIN, display:'flex', alignItems:'center', gap:'6px', padding:'0 8px', borderRadius:'6px', minWidth:'24px', minHeight:'24px', color:'var(--text)', fontWeight:600,
         background: open ? 'var(--accent-sub)' : 'transparent', height: compact ? '26px' : '32px',
         fontSize: compact ? '12.5px' : '14px', ...(compact ? { maxWidth:'180px' } : { width:'100%' }) }}>
       <MiddleName name={name} />
@@ -48,7 +48,7 @@ export function SidebarHeader({ name, open, onToggle, branch, changedCount, onSh
         {branch && <span title={`Current branch: ${branch}`} style={{ overflow:'hidden', textOverflow:'ellipsis', minWidth:0, marginRight:'4px' }}>⎇ {branch}</span>}
         {changedCount > 0 && (
           <button onClick={onShowChanged} title="Show changed files (⌘⇧D)"
-            style={{ ...PLAIN, height:'24px', padding:'0 4px', borderRadius:'4px', color:'var(--accent)', fontFamily:FONT_MONO, fontSize:'11px', flexShrink:0 }}>
+            style={{ ...PLAIN, height:'24px', minWidth:'24px', padding:'0 4px', borderRadius:'4px', color:'var(--accent)', fontFamily:FONT_MONO, fontSize:'11px', flexShrink:0 }}>
             {changedCount} changed
           </button>
         )}

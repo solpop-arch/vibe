@@ -32,13 +32,13 @@ export const SHORTCUTS = {
   help:        { group:'Window', combo:'?', label:'Shortcuts and appearance', short:'Shortcuts', match:[k('?')] },
 
   move:        { group:'File tree', combo:'↑↓', label:'Move', match:[k('ArrowUp'), k('ArrowDown')] },
-  fold:        { group:'File tree', combo:'←→', label:'Close or open folder', match:[k('ArrowLeft'), k('ArrowRight')], pending:true },
+  fold:        { group:'File tree', combo:'←→', label:'Close or open folder', match:[k('ArrowLeft'), k('ArrowRight')] },
   open:        { group:'File tree', combo:'Enter', label:'Open', short:'Open', match:[k('Enter')] },
   newFile:     { group:'File tree', combo:'A', label:'New file', short:'New file', match:[k('a')] },
   newFolder:   { group:'File tree', combo:'⇧A', label:'New folder', match:[k('a', { shift:true })] },
   rename:      { group:'File tree', combo:'R', label:'Rename', short:'Rename', match:[k('r')] },
   copyPath:    { group:'File tree', combo:'C', label:'Copy path', match:[k('c')] },
-  trash:       { group:'File tree', combo:'⌘⌫', label:'Delete', match:[mod('Backspace')], pending:true },
+  trash:       { group:'File tree', combo:'⌘⌫', label:'Delete', match:[mod('Backspace')] },
 
   edit:        { group:'Reading', combo:'E', label:'Edit', short:'Edit', match:[k('e')] },
   diff:        { group:'Reading', combo:'D', label:'Show changes', short:'Diff', match:[k('d')] },
@@ -60,6 +60,7 @@ export const STATUS_KEYS = {
   view:      ['edit', 'find', 'quickOpen', 'help'],
   viewDirty: ['edit', 'diff', 'find', 'help'],
   diff:      ['view', 'escape', 'help'],
+  unreadable: ['quickOpen', 'help'],
   // "?" types a character while editing.
   edit:      ['save', 'wrap', 'exitEdit'],
   editMd:    ['save', 'preview', 'exitEdit'],

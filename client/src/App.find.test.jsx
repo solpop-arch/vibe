@@ -44,6 +44,7 @@ const CONTENTS = {
   '/cur/c.md': '# charlie body',
   '/cur/d.md': '# delta body',
   '/cur/tmp.md': '# temp body',
+  '/cur/b.js': 'const bravo = 1',
   '/cur/c.js': 'const charlie = 1',
   '/cur/e.md': '# echo body',
   '/cur/m.md': 'alpha line\nbravo line',
