@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import * as api from '../api'
 import ExplorerRow from './ExplorerRow'
 import ExplorerNameInput from './ExplorerNameInput'
+import ExplorerMenu from './ExplorerMenu'
 import { SidebarHeader } from './ProjectSwitcher'
 import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
 import { resolveKey } from '../constants'
@@ -10,7 +11,7 @@ import { matchShortcut } from '../shortcuts'
 const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
   header, initialExpanded, onExpandedChange,
   // Ask about unsaved tabs before a path goes away; false means don't.
-  onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError,
+  onBeforePathChange = async () => ({}), onPathRemoved, onPathRenamed, onError, onNotice,
   // The dialog plugin makes window.confirm asynchronous.
   onConfirm = async (message) => !!await window.confirm(message) }) => {
   const [rootItems, setRootItems]           = useState([])
@@ -21,11 +22,29 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
   const [hoveredPath, setHoveredPath]       = useState(null)
   const rootPathRef = useRef('')
   const inputRef    = useRef(null)
+  const rowRefs = useRef(new Map())
+  const scrollSelection = useRef(false)
+  const [createdPath, setCreatedPath] = useState(null)
+  const [menu, setMenu] = useState(null)
+  const treeRef = useRef(null)
 
   // Flat list of currently visible items (with depth info)
   const visibleItems = useMemo(
     () => flattenVisible(rootItems, expandedDirs, childrenCache),
     [rootItems, expandedDirs, childrenCache])
+
+  useEffect(() => {
+    if (scrollSelection.current) {
+      rowRefs.current.get(visibleItems[selectedIndex]?.path)?.scrollIntoView?.({ block:'nearest' })
+      scrollSelection.current = false
+    }
+  }, [selectedIndex, visibleItems])
+
+  useEffect(() => {
+    if (!createdPath) return
+    const idx = visibleItems.findIndex(item => item.path === createdPath)
+    if (idx >= 0) { setSelectedIndex(idx); setCreatedPath(null) }
+  }, [createdPath, visibleItems])
 
   // Clamp selection when tree collapses
   useEffect(() => {
@@ -187,7 +206,10 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
     let asked = false
     try {
       if (naming.type === 'file' || naming.type === 'dir') {
-        await api.createItem(naming.parentPath + '/' + naming.value, naming.type === 'dir')
+        const path = naming.parentPath + '/' + naming.value
+        await api.createItem(path, naming.type === 'dir')
+        setCreatedPath(path)
+        if (naming.type === 'file') onFileSelect({ path, name:naming.value, isDirectory:false })
         // Refresh parent in cache
         if (naming.parentPath !== rootPathRef.current) {
           const data = await api.listFiles(naming.parentPath)
@@ -218,8 +240,8 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
     }
   }
 
-  const handleDelete = useCallback(async () => {
-    const item = visibleItems[selectedIndex]
+  const handleDelete = useCallback(async (target) => {
+    const item = target || visibleItems[selectedIndex]
     if (!item) return
     if (!await onConfirm(`Move ${item.name} to Trash?`, 'Move to Trash')) return
     try {
@@ -240,15 +262,22 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
     } catch (err) { onError?.(`Couldn't delete ${item.name}: ${err}`) }
   }, [visibleItems, selectedIndex, onFileSelect, fetchRoot, activeFilePath, onBeforePathChange, onPathRemoved, onError, onConfirm])
 
-  const copyPath = useCallback(() => {
-    const item = visibleItems[selectedIndex]
+  const copyPath = useCallback(async (item = visibleItems[selectedIndex], relative = false) => {
     if (!item) return
-    navigator.clipboard.writeText(item.path)
-  }, [visibleItems, selectedIndex])
+    const path = relative && item.path.startsWith(rootPathRef.current + '/') ? item.path.slice(rootPathRef.current.length + 1) : item.path
+    try { await navigator.clipboard.writeText(path); onNotice?.(relative ? 'Relative path copied' : 'Path copied') }
+    catch { onError?.("Couldn't copy the path.") }
+  }, [visibleItems, selectedIndex, onNotice, onError])
+  const closeMenu = useCallback(() => { setMenu(null); treeRef.current?.focus() }, [])
+  const startCreate = (item, type) => {
+    const parentPath = item ? (item.isDirectory ? item.path : parentPathOf(item.path)) : rootPathRef.current
+    if (item?.isDirectory && !expandedDirs.has(item.path)) toggleDir(item.path)
+    setNaming({ active:true, type, value:'', oldPath:'', parentPath })
+  }
 
   // Keyboard handling
   useEffect(() => {
-    if (!isFocused || naming.active) return
+    if (!isFocused || naming.active || menu) return
     const handle = (e) => {
       // ⌘⌫ is the one key that deletes; in a text field it deletes text.
       if (matchShortcut(e, 'trash') && e.metaKey && !e.ctrlKey) {
@@ -257,7 +286,25 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const key = resolveKey(e.key)
-      if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(p => Math.min(visibleItems.length - 1, p + 1)) }
+      if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) scrollSelection.current = true
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        const item = visibleItems[selectedIndex]
+        if (item?.isDirectory) {
+          if (!expandedDirs.has(item.path)) toggleDir(item.path)
+          else if (visibleItems[selectedIndex + 1]?.depth > item.depth) setSelectedIndex(selectedIndex + 1)
+        }
+      }
+      else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        const item = visibleItems[selectedIndex]
+        if (item?.isDirectory && expandedDirs.has(item.path)) toggleDir(item.path)
+        else if (item) {
+          const idx = visibleItems.findIndex(v => v.path === parentPathOf(item.path))
+          if (idx >= 0) setSelectedIndex(idx)
+        }
+      }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(p => Math.min(visibleItems.length - 1, p + 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIndex(p => Math.max(0, p - 1)) }
       else if (e.key === 'Enter') {
         e.preventDefault()
@@ -299,7 +346,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [isFocused, naming.active, visibleItems, selectedIndex, toggleDir, onFileSelect, expandedDirs, handleDelete, copyPath])
+  }, [isFocused, naming.active, visibleItems, selectedIndex, toggleDir, onFileSelect, expandedDirs, handleDelete, copyPath, menu])
 
   const cancelNaming = () => setNaming({ active:false })
   const renderInput = (depth) => (
@@ -326,7 +373,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
       )}
 
       {/* Tree */}
-      <div role="tree" aria-label="Files" style={{ flex:1, overflowY:'auto', overflowX:'hidden', paddingBottom:'16px' }}>
+      <div ref={treeRef} tabIndex={-1} role="tree" aria-label="Files" onContextMenu={e => { if (e.target !== e.currentTarget) return; e.preventDefault(); setMenu({ x:e.clientX, y:e.clientY, item:null }) }} style={{ flex:1, overflowY:'auto', overflowX:'hidden', paddingBottom:'16px' }}>
         {/* New item input at top if creating in root and nothing selected */}
         {naming.active && (naming.type === 'file' || naming.type === 'dir') && naming.parentPath === rootPathRef.current && renderInput(0)}
 
@@ -334,7 +381,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
           const isActive   = item.path === activeFilePath
           const isSelected = idx === selectedIndex && isFocused
           const isHovered  = hoveredPath === item.path
-          const isChanged  = changedFiles?.has(item.path)
+          const isChanged  = changedFiles?.has(item.path) || (item.isDirectory && !expandedDirs.has(item.path) && [...(changedFiles || [])].some(path => path.startsWith(item.path + '/')))
           const isExpanded = item.isDirectory && expandedDirs.has(item.path)
           const highlight  = isSelected || isHovered
 
@@ -344,18 +391,29 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
                 renderInput(item.depth)
               ) : (
                 <ExplorerRow
-                  item={item} isActive={isActive} highlight={highlight} isExpanded={isExpanded} isChanged={isChanged}
+                  item={item} rowRef={el => { if (el) rowRefs.current.set(item.path, el); else rowRefs.current.delete(item.path) }} isSelected={idx === selectedIndex} isActive={isActive} highlight={highlight} isExpanded={isExpanded} isChanged={isChanged}
                   dirtyDirs={dirtyDirs} gitFiles={gitFiles}
                   onSelect={() => { setSelectedIndex(idx); if (item.isDirectory) toggleDir(item.path); else onFileSelect(item) }}
                   onHoverChange={setHoveredPath}
+                  onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setSelectedIndex(idx); setMenu({ x:e.clientX, y:e.clientY, item }) }}
                 />
               )}
 
-              {naming.active && (naming.type === 'file' || naming.type === 'dir') && naming.parentPath === item.path && idx === selectedIndex && renderInput(item.depth + 1)}
+              {naming.active && (naming.type === 'file' || naming.type === 'dir') && naming.parentPath === item.path && renderInput(item.depth + 1)}
             </div>
           )
         })}
       </div>
+      {menu && <ExplorerMenu x={menu.x} y={menu.y} onClose={closeMenu} items={[
+        { label:'New file', shortcut:'A', action:() => startCreate(menu.item, 'file') },
+        { label:'New folder', shortcut:'⇧A', action:() => startCreate(menu.item, 'dir') },
+        ...(menu.item ? [
+          { label:'Rename', shortcut:'R', action:() => setNaming({ active:true, type:'rename', value:menu.item.name, oldPath:menu.item.path, parentPath:'' }) },
+          { label:'Copy path', shortcut:'C', action:() => copyPath(menu.item) },
+          { label:'Copy relative path', action:() => copyPath(menu.item, true) },
+          { label:'Move to Trash', shortcut:'⌘⌫', action:() => handleDelete(menu.item) },
+        ] : []),
+      ]} />}
     </div>
   )
 }

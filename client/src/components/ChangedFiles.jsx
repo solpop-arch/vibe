@@ -70,7 +70,7 @@ export default function ChangedFiles({ gitInfo, recentChanges, fileTimes, onFile
                 {...(gone ? {} : row(stops.indexOf(item), () => onFileOpen({ path: item.path, name: item.name, isDirectory: false })))}
                 draggable={!gone} onDragStart={gone ? undefined : drag(item.path)}
                 style={{ ...rowStyle, cursor: gone ? 'default' : 'pointer', opacity: gone ? 0.6 : 1 }}>
-                {badge && <span title={gitStateLabel(item.state)} style={{ fontFamily:FONT_MONO, fontSize:'9px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>}
+                {badge && <span title={gitStateLabel(item.state)} style={{ fontFamily:FONT_MONO, fontSize:'11px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>}
                 <span style={{ fontSize:'13px', color:'var(--text)', textDecoration: gone ? 'line-through' : 'none', whiteSpace:'nowrap' }}>{item.name}</span>
                 {dir && <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{dir}/</span>}
                 {!dir && <span style={{ flex:1 }} />}

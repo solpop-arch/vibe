@@ -362,3 +362,80 @@ describe('FileExplorer initialExpanded and onExpandedChange', () => {
     await waitFor(() => expect(onExpandedChange).toHaveBeenLastCalledWith([`${ROOT}/docs`]))
   })
 })
+
+describe('Explorer tree interactions', () => {
+  it('opens folders and moves between children and parents with arrow keys', async () => {
+    await mount()
+    key('ArrowRight')
+    await screen.findByText('main.js')
+    expect(screen.getByRole('treeitem', { name: /src/ }).getAttribute('aria-expanded')).toBe('true')
+    key('ArrowRight')
+    expect(screen.getByRole('treeitem', { name: /deep/ }).getAttribute('aria-selected')).toBe('true')
+    key('ArrowLeft')
+    expect(screen.getByRole('treeitem', { name: /src/ }).getAttribute('aria-selected')).toBe('true')
+    key('ArrowLeft')
+    expect(screen.getByRole('treeitem', { name: /src/ }).getAttribute('aria-expanded')).toBe('false')
+  })
+  it('shows a changed descendant on its collapsed folder', async () => {
+    await mount({ changedFiles:new Set(['/r/src/main.js']) })
+    expect(screen.getByRole('treeitem', { name:/src/ }).querySelector('[aria-label="Changed"]')).toBeTruthy()
+    key('ArrowRight')
+    await screen.findByText('main.js')
+    expect(screen.getByRole('treeitem', { name:/src/ }).querySelector('[aria-label="Changed"]')).toBeNull()
+    expect(screen.getByRole('treeitem', { name:/main.js/ }).querySelector('[aria-label="Changed"]')).toBeTruthy()
+  })
+  it('inserts a new file input under the selected file parent', async () => {
+    await mount()
+    key('ArrowRight')
+    await screen.findByText('main.js')
+    fireEvent.click(screen.getByText('main.js'))
+    key('a')
+    const input = screen.getByRole('textbox')
+    expect(screen.getByText('src/').compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(input.compareDocumentPosition(screen.getByText('deep/')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+it('scrolls keyboard selection into view without scrolling on hover', async () => {
+  const scroll = vi.fn()
+  const original = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = scroll
+  try {
+    await mount()
+    fireEvent.mouseEnter(screen.getByText('docs/'))
+    expect(scroll).not.toHaveBeenCalled()
+    key('ArrowDown')
+    expect(scroll).toHaveBeenCalledWith({ block:'nearest' })
+  } finally { Element.prototype.scrollIntoView = original }
+})
+
+it('opens a newly created file', async () => {
+  const { props } = await mount()
+  key('a')
+  fireEvent.change(screen.getByRole('textbox'), { target:{ value:'new.md' } })
+  fireEvent.submit(screen.getByRole('textbox').closest('form'))
+  await waitFor(() => expect(props.onFileSelect).toHaveBeenCalledWith({ path:'/r/src/new.md', name:'new.md', isDirectory:false }))
+})
+
+it('does not submit a name while an input method is composing', async () => {
+  await mount()
+  key('a')
+  const input = screen.getByRole('textbox')
+  fireEvent.change(input, { target:{ value:'문서' } })
+  const event = new KeyboardEvent('keydown', { key:'Enter', bubbles:true, cancelable:true, isComposing:true })
+  fireEvent(input, event)
+  expect(event.defaultPrevented).toBe(true)
+  expect(api.createItem).not.toHaveBeenCalled()
+})
+
+it('exposes tree levels and selection on file rows', async () => {
+  await mount()
+  key('ArrowRight')
+  await screen.findByText('main.js')
+  const folder = screen.getByRole('treeitem', { name:/src/ })
+  const file = screen.getByRole('treeitem', { name:/main.js/ })
+  expect(folder.getAttribute('aria-level')).toBe('1')
+  expect(folder.getAttribute('aria-selected')).toBe('true')
+  expect(file.getAttribute('aria-level')).toBe('2')
+  expect(file.hasAttribute('aria-expanded')).toBe(false)
+})

@@ -24,9 +24,9 @@ const ViewerHeader = ({
     <span style={{ fontSize:'13px', fontWeight:500, color: isDirty ? 'var(--accent)' : 'var(--text)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', transition:'color 150ms' }}>
       {selectedFile?.name}{isDirty ? ' *' : ''}
     </span>
-    <span style={{ fontSize:'10px', color:'var(--muted)', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:'4px', padding:'1px 6px', fontFamily:FONT_MONO, flexShrink:0 }}>{langBadge}</span>
+    <span style={{ fontSize:'11px', color:'var(--muted)', background:'var(--surface-2)', border:'1px solid var(--border)', borderRadius:'4px', padding:'1px 6px', fontFamily:FONT_MONO, flexShrink:0 }}>{langBadge}</span>
     {skipHighlight && (
-      <span title="Syntax highlighting disabled for files over 1MB" style={{ fontSize:'10px', color:'var(--muted)', fontFamily:FONT_MONO, flexShrink:0, opacity:0.6 }}>plain</span>
+      <span title="Syntax highlighting disabled for files over 1MB" style={{ fontSize:'11px', color:'var(--muted)', fontFamily:FONT_MONO, flexShrink:0, opacity:0.6 }}>plain</span>
     )}
 
     {isEditing && isMd && (

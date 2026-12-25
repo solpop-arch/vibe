@@ -32,7 +32,7 @@ export const SHORTCUTS = {
   help:        { group:'Window', combo:'?', label:'Shortcuts and appearance', short:'Shortcuts', match:[k('?')] },
 
   move:        { group:'File tree', combo:'↑↓', label:'Move', match:[k('ArrowUp'), k('ArrowDown')] },
-  fold:        { group:'File tree', combo:'←→', label:'Close or open folder', match:[k('ArrowLeft'), k('ArrowRight')], pending:true },
+  fold:        { group:'File tree', combo:'←→', label:'Close or open folder', match:[k('ArrowLeft'), k('ArrowRight')] },
   open:        { group:'File tree', combo:'Enter', label:'Open', short:'Open', match:[k('Enter')] },
   newFile:     { group:'File tree', combo:'A', label:'New file', short:'New file', match:[k('a')] },
   newFolder:   { group:'File tree', combo:'⇧A', label:'New folder', match:[k('a', { shift:true })] },

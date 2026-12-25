@@ -39,13 +39,13 @@ function DocItem({ doc, gitInfo, isPinned, onTogglePin, onFileOpen, age, hideDir
         {isPinned ? '◆' : '◇'}
       </button>
       {badge && (
-        <span title={gitStateLabel(gitState)} style={{ fontFamily:FONT_MONO, fontSize:'9px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>
+        <span title={gitStateLabel(gitState)} style={{ fontFamily:FONT_MONO, fontSize:'11px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>
       )}
       {age && (
-        <span style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--muted)', flexShrink:0 }}>{age}</span>
+        <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flexShrink:0 }}>{age}</span>
       )}
       {doc.lineCount > 0 && (
-        <span style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--muted)', flexShrink:0 }}>{doc.lineCount} lines</span>
+        <span style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', flexShrink:0 }}>{doc.lineCount} lines</span>
       )}
     </div>
   )
@@ -183,9 +183,9 @@ function ProjectDashboard({ data, recentChanges, brokenLinks, orphanDocs, graphD
                         onMouseEnter={e => e.currentTarget.style.color = 'var(--text)'}
                         onMouseLeave={e => e.currentTarget.style.color = 'var(--muted)'}
                         style={{ fontFamily:FONT_SERIF, fontStyle:'italic', fontSize:'12px', color:'var(--muted)', marginBottom:'4px', paddingLeft:'4px', cursor:'pointer', display:'flex', alignItems:'center', gap:'6px', transition:'color 100ms' }}>
-                        <span style={{ fontSize:'8px', opacity:0.4, display:'inline-block', transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0)', transition:'transform 150ms' }}>▼</span>
+                        <span style={{ fontSize:'11px', opacity:0.4, display:'inline-block', transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0)', transition:'transform 150ms' }}>▼</span>
                         {label}
-                        <span style={{ fontSize:'10px', fontFamily:FONT_MONO, fontStyle:'normal', opacity:0.6 }}>({group.total})</span>
+                        <span style={{ fontSize:'11px', fontFamily:FONT_MONO, fontStyle:'normal', opacity:0.6 }}>({group.total})</span>
                       </div>
                       {!isCollapsed && subGroups(group.items, group.folder).map(sub => {
                         const subClosed = sub.key !== '' && closedSubs.has(sub.key)
@@ -196,9 +196,9 @@ function ProjectDashboard({ data, recentChanges, brokenLinks, orphanDocs, graphD
                                 onMouseEnter={e => e.currentTarget.style.color = 'var(--text)'}
                                 onMouseLeave={e => e.currentTarget.style.color = 'var(--muted)'}
                                 style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', margin:'6px 0 2px', paddingLeft:'4px', cursor:'pointer', display:'flex', alignItems:'center', gap:'6px', transition:'color 100ms' }}>
-                                <span style={{ fontSize:'8px', opacity:0.4, display:'inline-block', transform: subClosed ? 'rotate(-90deg)' : 'rotate(0)', transition:'transform 150ms' }}>▼</span>
+                                <span style={{ fontSize:'11px', opacity:0.4, display:'inline-block', transform: subClosed ? 'rotate(-90deg)' : 'rotate(0)', transition:'transform 150ms' }}>▼</span>
                                 {sub.label}
-                                <span style={{ fontSize:'10px', opacity:0.6 }}>({sub.items.length})</span>
+                                <span style={{ fontSize:'11px', opacity:0.6 }}>({sub.items.length})</span>
                               </div>
                             )}
                             {!subClosed && sub.items.map(doc => (

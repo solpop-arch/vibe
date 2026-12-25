@@ -154,6 +154,7 @@ function App() {
   const activate = useCallback((id) => { activeIdRef.current = id; setActiveId(id) }, [])
   const showDialog = useCallback((action) => { pendingActionRef.current = action; setPendingAction(action) }, [])
   const notify = useCallback((msg) => setNotices(list => list.includes(msg) ? list : [...list, msg]), [])
+  const notifyCopy = useCallback((msg) => { notify(msg); setTimeout(() => setNotices(list => list.filter(item => item !== msg)), 2500) }, [notify])
   const commitQuestions = (list) => { questionsRef.current = list; setQuestions(list) }
   // Our own dialog rather than window.confirm: Enter must land on Cancel.
   const ask = useCallback((message, ok) => new Promise(resolve => {
@@ -1161,6 +1162,7 @@ function App() {
   useEffect(() => {
     const handle = (e) => handleKeyRef.current(e)
     const tabCapture = (e) => {
+      if (document.querySelector('[role="menu"][data-explorer-menu]')) return
       if (matchShortcut(e, 'nextTab') || matchShortcut(e, 'prevTab')) {
         handleKeyRef.current(e); e.stopPropagation()
       }
@@ -1231,7 +1233,7 @@ function App() {
   const statusBranch = !sidebarVisible && gitInfo.isRepo ? (gitInfo.branch || '(detached)') : null
 
   const noticeBox = notices.length > 0 && (
-    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
+    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:`1px solid ${notices.every(msg => msg === 'Path copied' || msg === 'Relative path copied') ? 'var(--border)' : 'var(--error)'}`, borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
       <div style={{ fontSize:'12px', color:'var(--text)', lineHeight:1.6, wordBreak:'break-all' }}>
         {notices.map(msg => <div key={msg}>{msg}</div>)}
       </div>
@@ -1290,7 +1292,7 @@ function App() {
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={sidebarVisible && activeFocus === 'explorer' && !quickOpen && !switcherOpen && !helpOpen} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={sidebarVisible && activeFocus === 'explorer' && !quickOpen && !switcherOpen && !helpOpen} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onNotice={notifyCopy} onConfirm={ask} />
         </div>
 
         {sidebarVisible && (
