@@ -66,7 +66,7 @@ describe('shortcut list', () => {
   // Wiring a new key into the app removes its `pending` mark and adds a press below.
   it('names the keys the app does not handle yet', () => {
     expect(Object.keys(SHORTCUTS).filter(id => SHORTCUTS[id].pending)).toEqual([
-      'fold', 'trash',
+      'fold',
     ])
   })
 })
@@ -118,6 +118,10 @@ describe('the listed keys, pressed in the app', () => {
     act(() => explorer.focus())
     await press('copyPath')
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('/r/a.md')
+    await press('trash')
+    expect(utils.getByRole('alertdialog').textContent).toContain('Move a.md to Trash?')
+    fireEvent.click(utils.getByText('Cancel')); await settle()
+    act(() => explorer.focus())
     await press('newFile')
     expect(document.activeElement.tagName).toBe('INPUT')
     fireEvent.keyDown(document.activeElement, { key: 'Escape' }); await settle()

@@ -102,9 +102,9 @@ describe('FileViewer header', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('one\ntwo\nthree\ntwo again')
     await waitFor(() => expect(screen.getByText('Copied')).toBeTruthy())
   })
-  it('externally-changed badge reloads on click', () => {
+  it('the changed-on-disk line loads the file again', () => {
     const { props } = setup({ externallyChanged: true })
-    fireEvent.click(screen.getByText('changed externally'))
+    fireEvent.click(screen.getByText('Load from disk'))
     expect(props.onReload).toHaveBeenCalled()
   })
   it('shows a loading placeholder while content is empty and loading', () => {

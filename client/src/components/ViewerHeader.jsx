@@ -11,7 +11,7 @@ const NavBtn = ({ onClick, enabled, title, label, glyph }) => (
 
 const ViewerHeader = ({
   selectedFile, langBadge, skipHighlight, isDirty, isEditing, isMd, mdTab, onMdTabChange,
-  externallyChanged, onReload, diffMode, diffSideBySide, onToggleSideBySide,
+  unreadable, diffMode, diffSideBySide, onToggleSideBySide,
   gitDirty, onEnterDiff, onExitDiff, onEnterEdit, onExitEdit, onSave,
   copied, onCopy, onClose, onBack, onForward, canBack, canForward, readOnly,
 }) => (
@@ -39,14 +39,8 @@ const ViewerHeader = ({
       </div>
     )}
 
-    {externallyChanged && (
-      <span onClick={onReload} title="Press L to reload" style={{ fontSize:'10px', color:'var(--warning)', cursor:'pointer', flexShrink:0, fontFamily:FONT_UI }}>
-        changed externally
-      </span>
-    )}
-
     <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:'8px' }}>
-      {isEditing ? (
+      {unreadable ? null : isEditing ? (
         <>
           <button onClick={onSave} disabled={!isDirty} style={{ background: isDirty ? 'var(--accent-sub)' : 'transparent', border:`1px solid ${isDirty ? 'var(--accent)' : 'var(--border)'}`, color: isDirty ? 'var(--accent)' : 'var(--muted)', cursor: isDirty ? 'pointer' : 'default', fontSize:'11px', padding:'2px 8px', borderRadius:'4px', fontFamily:FONT_UI }}>Save</button>
           <button onClick={onExitEdit} style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', fontSize:'11px', padding:'2px 8px', borderRadius:'4px', fontFamily:FONT_UI }}>Exit</button>

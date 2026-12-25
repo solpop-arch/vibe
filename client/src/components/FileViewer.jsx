@@ -13,6 +13,8 @@ import BacklinksPanel from './BacklinksPanel'
 import ViewerHeader from './ViewerHeader'
 import ViewerSearchBar from './ViewerSearchBar'
 import EditPane from './EditPane'
+import ChangedOnDisk from './ChangedOnDisk'
+import ReadError from './ReadError'
 import { usePersistedZoom } from '../hooks/usePersistedZoom'
 import { useFileSearch } from '../hooks/useFileSearch'
 import { restoreScrollTop } from '../restoreScroll'
@@ -33,7 +35,7 @@ const FileViewer = ({
   onEditContentChange, onEnterEdit, onExitEdit, onSave, onViewTaskToggle,
   isFocused, onFocus, onClose, innerRef,
   gitDirty, diffMode, onEnterDiff, onExitDiff,
-  externallyChanged, onReload, openSearchRef, closeSearchRef,
+  externallyChanged, missing, readError, onReload, openSearchRef, closeSearchRef,
   rootPath, onLinkOpen,
   onBack, onForward, canBack, canForward,
   initialScroll, onScrollChange, loading, readOnly,
@@ -130,7 +132,7 @@ const FileViewer = ({
   }, [showingView])
 
   useEffect(() => {
-    if (!pendingScrollRef.current || !selectedFile || !content) return
+    if (!pendingScrollRef.current || !selectedFile || !content || readError) return
     if (!showingView) return
     const pending = pendingScrollRef.current
     pendingScrollRef.current = null
@@ -149,7 +151,7 @@ const FileViewer = ({
     }
     // An extra frame: content mounts, then its height resolves.
     requestAnimationFrame(() => requestAnimationFrame(apply))
-  }, [content, selectedFile, isMd, showingView])
+  }, [content, selectedFile, isMd, showingView, readError])
 
   const showEditPane    = isEditing && (!isMd || mdTab === 'edit')
   const showPreviewPane = isEditing && isMd && mdTab === 'preview'
@@ -263,10 +265,11 @@ const FileViewer = ({
   const handleSearchQueryChange = useCallback((v) => { setSearchQuery(v); setCurrentMatchIdx(0) }, [setSearchQuery, setCurrentMatchIdx])
 
   const fileDirPath     = selectedFile?.path?.substring(0, selectedFile?.path?.lastIndexOf('/'))
-  const showDiff        = !!selectedFile && diffMode && !isEditing
-  const isCodeView      = !!selectedFile && !isMd && !showEditPane && !showPreviewPane && !showDiff
-  const canSearch       = !!selectedFile && !showEditPane && !showPreviewPane && !showDiff
-  const isFlexLayout    = showEditPane || isCodeView || showDiff
+  const unreadable      = !!selectedFile && readError != null
+  const showDiff        = !!selectedFile && diffMode && !isEditing && !unreadable
+  const isCodeView      = !!selectedFile && !isMd && !showEditPane && !showPreviewPane && !showDiff && !unreadable
+  const canSearch       = !!selectedFile && !showEditPane && !showPreviewPane && !showDiff && !unreadable
+  const isFlexLayout    = showEditPane || isCodeView || showDiff || unreadable
   const syntaxStyle     = isDark ? vscDarkPlus : oneLight
 
   // Large files skip syntax highlighting — prism's whole-content tokenization would block the UI.
@@ -298,13 +301,14 @@ const FileViewer = ({
       <ViewerHeader
         selectedFile={selectedFile} langBadge={langBadge} skipHighlight={skipHighlight}
         isDirty={isDirty} isEditing={isEditing} isMd={isMd} mdTab={mdTab} onMdTabChange={changeMdTab}
-        externallyChanged={externallyChanged} onReload={onReload}
         diffMode={diffMode} diffSideBySide={diffSideBySide} onToggleSideBySide={toggleSideBySide}
-        gitDirty={gitDirty} onEnterDiff={onEnterDiff} onExitDiff={onExitDiff}
+        gitDirty={gitDirty} onEnterDiff={onEnterDiff} onExitDiff={onExitDiff} unreadable={unreadable}
         onEnterEdit={onEnterEdit} onExitEdit={onExitEdit} onSave={onSave} readOnly={readOnly}
         copied={copied} onCopy={copyAll} onClose={onClose}
         onBack={onBack} onForward={onForward} canBack={canBack} canForward={canForward}
       />
+
+      <ChangedOnDisk changed={externallyChanged} missing={missing} isDirty={isDirty} onReload={onReload} />
 
       {searchOpen && canSearch && (
         <ViewerSearchBar
@@ -317,7 +321,8 @@ const FileViewer = ({
       {/* Content — code viewer & edit pane fill via flex; markdown flows in scroll container. */}
       <div ref={scrollContainerRef} data-scroll-container onScroll={isMd && !showDiff && !showEditPane ? handleMdScroll : undefined} style={{ flex:1, overflow: isFlexLayout ? 'hidden' : 'auto', padding: isFlexLayout ? '0' : isMd ? '24px 32px' : '0', display: isFlexLayout ? 'flex' : 'block', flexDirection:'column', minHeight:0 }}>
         {selectedFile && (
-          loading && !content ? (
+          unreadable ? <ReadError file={selectedFile} reason={readError} onRetry={onReload} />
+          : loading && !content ? (
             <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--muted)', fontSize:'11px', fontFamily:FONT_MONO, letterSpacing:'0.08em', textTransform:'uppercase' }}>loading…</div>
           ) : showDiff ? (
             diffError ? <div style={{ padding:'24px', color:'var(--error)', fontFamily:FONT_MONO, fontSize:'12px', whiteSpace:'pre-wrap' }}>Diff failed: {diffError}</div>

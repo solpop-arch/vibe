@@ -5,6 +5,7 @@ import ExplorerNameInput from './ExplorerNameInput'
 import { SidebarHeader } from './ProjectSwitcher'
 import { flattenVisible, computeDirtyDirs, ancestorDirs, parentPathOf } from '../explorerTree'
 import { resolveKey } from '../constants'
+import { matchShortcut } from '../shortcuts'
 
 const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAtRootChange, refreshKey, activeFilePath, changedFiles, gitFiles, gitInfo,
   header, initialExpanded, onExpandedChange,
@@ -249,6 +250,11 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
   useEffect(() => {
     if (!isFocused || naming.active) return
     const handle = (e) => {
+      // ⌘⌫ is the one key that deletes; in a text field it deletes text.
+      if (matchShortcut(e, 'trash') && e.metaKey && !e.ctrlKey) {
+        if (e.repeat || e.target?.matches?.('input,textarea,[contenteditable]')) return
+        e.preventDefault(); handleDelete(); return
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const key = resolveKey(e.key)
       if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(p => Math.min(visibleItems.length - 1, p + 1)) }
@@ -258,7 +264,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
         const item = visibleItems[selectedIndex]
         if (item) { if (item.isDirectory) toggleDir(item.path); else onFileSelect(item) }
       }
-      else if (e.key === 'Backspace' && !e.metaKey) {
+      else if (e.key === 'Backspace') {
         // Collapse parent directory
         e.preventDefault()
         const item = visibleItems[selectedIndex]
@@ -289,7 +295,6 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
         const item = visibleItems[selectedIndex]
         if (item) setNaming({ active:true, type:'rename', value:item.name, oldPath:item.path, parentPath:'' })
       }
-      else if (key === 'd' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); handleDelete() }
       else if (key === 'c' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); copyPath() }
     }
     window.addEventListener('keydown', handle)

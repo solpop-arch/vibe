@@ -202,18 +202,18 @@ describe('FileExplorer create / rename / delete', () => {
     await waitFor(() => expect(api.renameItem).toHaveBeenCalledWith(`${ROOT}/src/main.js`, `${ROOT}/src/m2.js`))
     await waitFor(() => expect(api.listFiles).toHaveBeenCalledWith(`${ROOT}/src`))
   })
-  it('d asks for confirmation; declining does nothing', async () => {
+  it('⌘⌫ asks for confirmation; declining does nothing', async () => {
     await mount()
     window.confirm = vi.fn(() => Promise.resolve(false))
-    key('d')
+    key('Backspace', { metaKey: true })
     expect(window.confirm).toHaveBeenCalledWith('Move src to Trash?')
     expect(api.deleteItem).not.toHaveBeenCalled()
   })
-  it('d deletes the selected item, closes the viewer if it was open, moves selection up at the end', async () => {
+  it('⌘⌫ deletes the selected item, closes the viewer if it was open, moves selection up at the end', async () => {
     const { props } = await mount({ activeFilePath: `${ROOT}/b.js` })
     // activeFilePath selects b.js (last)
     await waitFor(() => expect(screen.getByText('b.js').closest('[draggable]').style.borderLeft).toContain('accent'))
-    key('d')
+    key('Backspace', { metaKey: true })
     await waitFor(() => expect(api.deleteItem).toHaveBeenCalledWith(`${ROOT}/b.js`))
     await waitFor(() => expect(props.onFileSelect).toHaveBeenCalledWith(null))
   })
@@ -221,7 +221,7 @@ describe('FileExplorer create / rename / delete', () => {
     const { props } = await mount({ activeFilePath: `${ROOT}/b.js` })
     key('ArrowUp'); key('ArrowUp')   // a.md ... after reveal effect selection is b.js
     await waitFor(() => expect(api.listFiles).toHaveBeenCalled())
-    key('d')
+    key('Backspace', { metaKey: true })
     await waitFor(() => expect(api.deleteItem).toHaveBeenCalled())
     expect(props.onFileSelect).not.toHaveBeenCalledWith(null)
   })
@@ -316,7 +316,7 @@ describe('FileExplorer asynchronous delete confirm', () => {
     let answer
     window.confirm = vi.fn(() => new Promise(r => { answer = r }))
     await mount()
-    key('d')
+    key('Backspace', { metaKey: true })
     await act(async () => {})
     expect(api.deleteItem).not.toHaveBeenCalled()
     await act(async () => { answer(false) })
@@ -326,7 +326,7 @@ describe('FileExplorer asynchronous delete confirm', () => {
     api.deleteItem.mockImplementationOnce(() => Promise.reject('Couldn\'t move to Trash'))
     const onError = vi.fn()
     await mount({ onError })
-    key('d')
+    key('Backspace', { metaKey: true })
     await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining('Trash')))
   })
 })

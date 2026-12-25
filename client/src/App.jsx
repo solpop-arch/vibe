@@ -13,7 +13,8 @@ import HelpPanel from './components/HelpPanel'
 import { loadPalette, PALETTE_KEY } from './palettes'
 import ProjectDashboard from './components/Dashboard'
 import NoRootScreen from './components/NoRootScreen'
-import Modal, { PRIMARY_BUTTON, PLAIN_BUTTON } from './components/Modal'
+import Modal, { PRIMARY_BUTTON, PLAIN_BUTTON, cycleFocus } from './components/Modal'
+import SaveChanges from './components/SaveChanges'
 import {
   resolveKey, formatReadError, FONT_UI,
   DOC_EXTENSIONS, DOC_FOLDERS, EXT_TO_LANG, LANG_COLORS,
@@ -81,6 +82,8 @@ function App() {
   const missingToldRef     = useRef(new Set())
   const projectRef         = useRef(0)           // bumped on each project switch
   const dialogRef          = useRef(null)
+  const saveRef            = useRef(null)
+  const questionRef        = useRef(null)
   const diskRef            = useRef(null)
   if (!diskRef.current) diskRef.current = createPathQueue()
   const writesRef          = useRef(new Set())   // in-flight disk writes to finish before setRoot
@@ -874,8 +877,7 @@ function App() {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return false
     const k = resolveKey(e.key)
     if (k === 'e') { e.preventDefault(); enterEditMode(); return true }
-    if (k === 'd' && selectedFileRef.current && gitInfo.filesByAbs.has(selectedFileRef.current.path)) { e.preventDefault(); setDiffMode(true); return true }
-    if (k === 'l' && tab.externallyChanged) { e.preventDefault(); reloadCurrentFile(); return true }
+    if (k === 'd' && !tab.error && selectedFileRef.current && gitInfo.filesByAbs.has(selectedFileRef.current.path)) { e.preventDefault(); setDiffMode(true); return true }
     if (e.key === ' ') {
       e.preventDefault()
       // Find first actually scrollable element inside the viewer
@@ -935,14 +937,21 @@ function App() {
   // While a dialog is up it owns the keyboard.
   const escapeRef = useRef(null)
   escapeRef.current = () => questionsRef.current.length ? answer(false) : cancelDialog()
+  const saveDialogRef = useRef(null)
+  saveDialogRef.current = () => { if (!questionsRef.current.length) resolveDialog(true) }
   const modal = questions[0] || pendingAction
   useEffect(() => {
     if (!modal) return
     const origin = document.activeElement
-    ;(cancelRef.current || dialogRef.current)?.focus()
+    ;(cancelRef.current || saveRef.current)?.focus()
     const onKey = (e) => {
       const key = resolveKey(e.key)
-      if (e.key === 'Escape') { e.preventDefault(); escapeRef.current() }
+      const box = questionRef.current || dialogRef.current
+      if (e.key === 'Tab') { e.preventDefault(); if (box) cycleFocus(box, e.shiftKey) }
+      // A key still held from before the dialog must not press anything.
+      else if (e.repeat) e.preventDefault()
+      else if (e.key === 'Escape') { e.preventDefault(); escapeRef.current() }
+      else if ((e.metaKey || e.ctrlKey) && key === 's') { e.preventDefault(); saveDialogRef.current() }
       // Keep the app's shortcuts from the native menu too; Cmd+Q still quits.
       else if ((e.metaKey || e.ctrlKey) && key !== 'q' && key !== 'h' && key !== 'm') e.preventDefault()
       e.stopPropagation()
@@ -1117,7 +1126,7 @@ function App() {
     }
     else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
     else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
-    else if (matchShortcut(e, 'find') && !panelOpen && selectedFileRef.current && !findTab(activeIdRef.current)?.isEditing && !findTab(activeIdRef.current)?.diffMode) { e.preventDefault(); openSearchRef.current?.() }
+    else if (matchShortcut(e, 'find') && !panelOpen && selectedFileRef.current && !findTab(activeIdRef.current)?.error && !findTab(activeIdRef.current)?.isEditing && !findTab(activeIdRef.current)?.diffMode) { e.preventDefault(); openSearchRef.current?.() }
     else if (mod && key === 'w') {
       // Tab-aware close: shut the active tab if one is open, otherwise quit the app.
       e.preventDefault()
@@ -1203,6 +1212,7 @@ function App() {
   const statusContext = !selectedFile
     ? (explorerFocused ? 'explorer' : 'dashboard')
     : isEditing ? (isMd ? 'editMd' : 'edit')
+    : active.error != null ? (explorerFocused ? 'explorer' : 'unreadable')
     : diffMode ? 'diff'
     : explorerFocused ? 'explorer'
     : gitDirty ? 'viewDirty' : 'view'
@@ -1268,14 +1278,11 @@ function App() {
       {noticeBox}
 
       {pendingAction && (
-        <Modal role="dialog" boxRef={dialogRef} message="You have unsaved changes.">
-          <button onClick={() => resolveDialog(true)} style={PRIMARY_BUTTON}>Save</button>
-          <button onClick={() => resolveDialog(false)} style={PLAIN_BUTTON}>Discard</button>
-          <button onClick={cancelDialog} style={PLAIN_BUTTON}>Cancel</button>
-        </Modal>
+        <SaveChanges boxRef={dialogRef} saveRef={saveRef} tabs={tabs} files={tabs.filter(t => pendingAction.matches(t) && isTabDirty(t))}
+          onSave={() => resolveDialog(true)} onDiscard={() => resolveDialog(false)} onCancel={cancelDialog} />
       )}
       {questions.length > 0 && (
-        <Modal role="alertdialog" message={questions[0].message}>
+        <Modal role="alertdialog" boxRef={questionRef} message={questions[0].message}>
           <button onClick={() => answer(true)} style={PLAIN_BUTTON}>{questions[0].ok}</button>
           <button ref={cancelRef} onClick={() => answer(false)} style={PRIMARY_BUTTON}>Cancel</button>
         </Modal>
@@ -1321,7 +1328,7 @@ function App() {
           />
           {selectedFile ? (
             <div style={{ flex:1, minWidth:'40%', overflow:'hidden' }}>
-              <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={active.error ?? fileContent} readOnly={!!(active.error || active.loading)} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
+              <FileViewer key={activeId} innerRef={viewerRef} onFocus={focusViewer} onClose={closeViewer} onEnterEdit={enterEditMode} onExitEdit={exitEditMode} onSave={saveFile} onViewTaskToggle={saveContent} onEditContentChange={setEditContent} selectedFile={selectedFile} content={active.error ?? fileContent} readError={active.error} readOnly={!!(active.error || active.loading)} isEditing={isEditing} editContent={editContent} isDirty={isDirty} isMd={isMd} isDark={isDark} isFocused={activeFocus === 'viewer'} gitDirty={gitDirty} diffMode={diffMode} onEnterDiff={enterDiffMode} onExitDiff={exitDiffMode} externallyChanged={externallyChanged} missing={active.missing} onReload={reloadCurrentFile} openSearchRef={openSearchRef} closeSearchRef={closeSearchRef} rootPath={rootPath} onLinkOpen={handleLinkOpen} onBack={goBack} onForward={goForward} canBack={nav.index > 0} canForward={nav.index >= 0 && nav.index < nav.stack.length - 1} initialScroll={getNavScrolls(activeId)[nav.index]} onScrollChange={handleScrollChange} loading={fileLoading} />
             </div>
           ) : (
             <div ref={dashboardFocusRef} style={{ flex:1, display:'flex', flexDirection:'column', overflow:'hidden' }}>

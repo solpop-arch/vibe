@@ -153,11 +153,11 @@ describe('project navigation and per-project state', () => {
 
     key('o', { metaKey: true })
     key('Enter')
-    await screen.findByText('You have unsaved changes.')
+    await screen.findByText(/^Save changes to /)
     expect(api.setRoot).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByText('You have unsaved changes.')).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/^Save changes to /)).toBeNull())
     expect(api.setRoot).not.toHaveBeenCalled()
     expect(screen.getByLabelText('Switch project: alpha')).toBeTruthy()
     expect(screen.getByLabelText('Close a.md')).toBeTruthy()
