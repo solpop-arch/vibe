@@ -1031,6 +1031,22 @@ describe('R15 reloading the webview', () => {
     await click('x a.md')
     for (const k of keys) expect(held(...k)).toBe(true)
   })
+
+  it('is not offered by the webview menu, which stays for text', async () => {
+    await start()
+    const held = (el) => !fireEvent.contextMenu(el)
+    expect(held(document.body)).toBe(true)
+    const field = document.body.appendChild(document.createElement('textarea'))
+    expect(held(field)).toBe(false)
+    field.remove()
+    const words = document.body.appendChild(document.createElement('p'))
+    words.textContent = 'some words'
+    window.getSelection().selectAllChildren(words)
+    expect(held(words)).toBe(false)
+    window.getSelection().removeAllRanges()
+    expect(held(words)).toBe(true)
+    words.remove()
+  })
 })
 
 describe('R16 typing while the next project is being opened', () => {

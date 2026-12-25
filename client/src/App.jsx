@@ -1085,9 +1085,20 @@ function App() {
       e.preventDefault()
       e.returnValue = ''
     }
+    // WebKit does not ask on beforeunload, and its own right-click menu has
+    // Reload and Open Link. Keep that menu for text fields and selected text.
+    const onMenu = (e) => {
+      if (e.target.closest?.('input, textarea') || String(window.getSelection())) return
+      e.preventDefault()
+    }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('beforeunload', onUnload)
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('beforeunload', onUnload) }
+    window.addEventListener('contextmenu', onMenu)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('contextmenu', onMenu)
+    }
   }, [])
 
   // Say so once when an edited file disappears.

@@ -93,7 +93,7 @@ export const DIFF_ROW_STYLE = {
   lineHeight: `${LINE_HEIGHT_PX}px`, letterSpacing: '0.01em', minWidth: '100%', width: 'max-content',
 }
 export const DIFF_GUTTER = {
-  display: 'inline-block', width: '3.5ch', paddingRight: '6px', textAlign: 'right',
+  display: 'inline-block', width: '6ch', paddingRight: '6px', textAlign: 'right', whiteSpace: 'nowrap',
   color: 'var(--muted)', fontSize: '11px', flexShrink: 0, userSelect: 'none',
 }
 export const DIFF_MARK_STYLE = { display: 'inline-block', width: '1.5ch', textAlign: 'center', flexShrink: 0, userSelect: 'none' }
