@@ -1,46 +1,98 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vibe-mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Vibe</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="/appearance.js"></script>
     <style>
       :root {
-        --bg:         #F4F3EF;
-        --surface:    #FCFBF9;
-        --surface-2:  #ECEAE4;
-        --text:       #1A1916;
-        --muted:      #7C7874;
-        --accent:     #C85A2A;
-        --accent-sub: #EED8CE;
-        --border:     #D5D1CA;
+        /* Every stack needs a Korean fallback; code keeps a monospace one ahead of it. */
+        --font-ui:    'Geist', 'Apple SD Gothic Neo', -apple-system, sans-serif;
+        --font-title: 'Instrument Serif', 'Apple SD Gothic Neo', serif;
+        --font-code:  'JetBrains Mono', Menlo, 'Apple SD Gothic Neo', monospace;
+        /* Palette: Indigo (default). Another palette redefines these nine for
+           light and dark below; add one line to src/palettes.js to offer it. */
+        --bg:         #F6F7F9;
+        --surface:    #FFFFFF;
+        --surface-2:  #ECEEF2;
+        --text:       #161B26;
+        --muted:      #5B6270;
+        --accent:     #3B4BA8;
+        --accent-sub: #E8EBF8;
+        --link:       var(--accent);
+        --border:     #DDE0E6;
+        /* Shared by every palette. */
         --success:    #3A7D52;
-        --warning:    #B07A2A;
+        --warning:    #8F5F14;
         --error:      #9B3030;
-        --search-match:   rgba(200, 90, 42, 0.12);
-        --search-current: rgba(200, 90, 42, 0.28);
+        --search-match:   rgba(254, 213, 74, 0.45);
+        --search-current: rgba(254, 196, 0, 0.75);
+        --code-bg:       var(--bg);
+        --scrim:         rgba(17, 19, 21, 0.45);
+        --shadow:        rgba(17, 19, 21, 0.12);
+        --shadow-strong: rgba(17, 19, 21, 0.2);
+        --on-error:      var(--surface);
+        /* Fixed category colors: git states, pinned star, file-type dots. */
+        --git-untracked: #4DA8A4;
+        --git-renamed:   #7B9FD4;
+        --pin:           #E8B84B;
+        --lang-jsx:      #E8703A;
+        --lang-js:       #F0C945;
+        --lang-ts:       #3178C6;
+        --lang-tsx:      #61DAFB;
+        --lang-rust:     #9C4221;
+        --lang-python:   #3572A5;
+        --lang-css:      #563D7C;
+        --lang-html:     #E34C26;
+        --lang-json:     #A0A0A0;
+        --lang-toml:     #9C4221;
+        --lang-markdown: #5D8FBD;
+        --lang-shell:    #89E051;
+        --lang-other:    #7C8494;
       }
       [data-theme="dark"] {
-        --bg:         #131312;
-        --surface:    #1B1B19;
-        --surface-2:  #22211E;
-        --text:       #E9E6E0;
-        --muted:      #757370;
-        --accent:     #E8703A;
-        --accent-sub: #2A1C12;
-        --border:     #2C2A27;
+        --bg:         #101218;
+        --surface:    #171A22;
+        --surface-2:  #1F232D;
+        --text:       #E6E8EE;
+        --muted:      #8C93A3;
+        --accent:     #8FA3F0;
+        --accent-sub: #1B2038;
+        --link:       var(--accent);
+        --border:     #2A2E3A;
         --success:    #4A9E68;
         --warning:    #C89040;
-        --error:      #C04848;
-        --search-match:   rgba(232, 112, 58, 0.15);
-        --search-current: rgba(232, 112, 58, 0.32);
+        --error:      #D96464;
+        --search-match:   rgba(254, 213, 74, 0.22);
+        --search-current: rgba(254, 213, 74, 0.45);
+        --scrim:         rgba(0, 0, 0, 0.55);
+      }
+      [data-palette="rust"] {
+        --bg:         #F5F5F3;
+        --surface:    #FFFFFF;
+        --surface-2:  #EBEBE8;
+        --text:       #17202A;
+        --muted:      #5F6670;
+        --accent:     #C24E1F;
+        --accent-sub: #FBEDE6;
+        --link:       #1F5FA8;
+        --border:     #DCDDDA;
+      }
+      [data-palette="rust"][data-theme="dark"] {
+        --bg:         #111315;
+        --surface:    #181B1E;
+        --surface-2:  #1F2327;
+        --text:       #E6E8EA;
+        --muted:      #8B929A;
+        --accent:     #EC7A45;
+        --accent-sub: #2B1B13;
+        --link:       #7FB0E6;
+        --border:     #2A2F34;
       }
       .vibe-logo {
-        font-family: 'Instrument Serif', serif;
+        font-family: var(--font-title);
         font-style: italic;
         color: var(--text);
         line-height: 1.1;
@@ -75,6 +127,7 @@
         transition: background 75ms, border-color 75ms, color 75ms;
       }
       .dash-row:hover                { background: var(--surface-2); }
+      .dash-row:focus-visible        { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface-2); }
       .dash-row.dash-doc:hover       { background: var(--accent-sub); border-color: color-mix(in srgb, var(--accent) 20%, transparent); }
       .dash-row.dash-orphan          { color: var(--muted); }
       .dash-row.dash-orphan:hover    { color: var(--accent); }
@@ -83,21 +136,43 @@
       .dash-pin.pinned { opacity: 1; }
       .dash-pin:not(.pinned) { opacity: 0; color: var(--muted); }
       .dash-row:hover .dash-pin:not(.pinned) { opacity: 0.5; }
-      .dash-pin.pinned { color: #E8B84B; }
+      .dash-pin.pinned { color: var(--pin); }
       *, *::before, *::after { box-sizing: border-box; }
-      body, html, #root {
+      body, html, body > #root {
         margin: 0; padding: 0;
         height: 100%; width: 100%;
         background-color: var(--bg);
         color: var(--text);
         overflow: hidden;
-        font-family: 'Geist', 'Inter', -apple-system, sans-serif;
+        font-family: var(--font-ui);
         font-size: 13px;
         line-height: 1.5;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        /* No fake italics on Hangul; the Latin italics are bundled. */
+        font-synthesis: weight small-caps;
+      }
+      /* Body emphasis is the one place Korean still slants, or it would vanish. */
+      .md-body em { font-synthesis: weight style small-caps; }
+      .md-body :is(h1, h2, h3, h4, h5, h6) em { font-synthesis: weight small-caps; }
+      /* Line-number mirror behind the editor textarea: one box per source line. */
+      .edit-line {
+        position: relative;
+        counter-increment: edit-line;
+        padding: 0 16px 0 calc(5ch + 29px);
+        color: transparent;
+      }
+      .edit-line::before {
+        content: counter(edit-line);
+        position: absolute; left: 0; top: 0;
+        width: calc(5ch + 12px);
+        padding-right: 12px;
+        text-align: right;
+        color: var(--muted);
       }
       button, input { font-family: inherit; font-size: inherit; }
+      /* Source is shown as written: no code ligatures. */
+      body, textarea { font-variant-ligatures: no-contextual; }
       ::-webkit-scrollbar { width: 5px; height: 5px; }
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }

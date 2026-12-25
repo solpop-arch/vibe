@@ -5,6 +5,8 @@ import * as api from './api'
 import FileExplorer from './components/FileExplorer'
 import FileViewer from './components/FileViewer'
 import TabBar from './components/TabBar'
+import AppearanceMenu from './components/AppearanceMenu'
+import { loadPalette, PALETTE_KEY } from './palettes'
 import ProjectDashboard from './components/Dashboard'
 import NoRootScreen, { ProjectDropdown } from './components/NoRootScreen'
 import Modal, { PRIMARY_BUTTON, PLAIN_BUTTON } from './components/Modal'
@@ -51,8 +53,8 @@ function AboutModal({ onClose, onOpenLink }) {
   const [version, setVersion] = useState('')
   useEffect(() => { getVersion().then(setVersion) }, [])
   return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'12px', padding:'36px 40px', width:'320px', display:'flex', flexDirection:'column', gap:'16px', boxShadow:'0 16px 48px rgba(0,0,0,0.2)' }}>
+    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'var(--scrim)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'12px', padding:'36px 40px', width:'320px', display:'flex', flexDirection:'column', gap:'16px', boxShadow:'0 16px 48px var(--shadow-strong)' }}>
         <div>
           <div className="vibe-logo" style={{ fontSize:'28px', fontWeight:400 }}>vibe<span className="vibe-logo-dot">.</span></div>
           <div style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', marginTop:'4px' }}>{version ? `v${version}` : ''}</div>
@@ -64,7 +66,7 @@ function AboutModal({ onClose, onOpenLink }) {
         <div style={{ fontSize:'11px', color:'var(--muted)', lineHeight:2 }}>
           <div style={{ fontWeight:500, marginBottom:'4px', textTransform:'uppercase', letterSpacing:'0.08em', fontSize:'10px' }}>Git badges</div>
           <div style={{ display:'flex', flexDirection:'column', gap:'2px' }}>
-            {[['var(--success)','added'],['#4DA8A4','untracked'],['var(--warning)','modified'],['var(--error)','deleted'],['#7B9FD4','renamed']].map(([color, label]) => (
+            {[['var(--success)','added'],['var(--git-untracked)','untracked'],['var(--warning)','modified'],['var(--error)','deleted'],['var(--git-renamed)','renamed']].map(([color, label]) => (
               <div key={label} style={{ display:'flex', alignItems:'center', gap:'8px' }}>
                 <span style={{ fontFamily:FONT_MONO, fontSize:'12px', color, flexShrink:0 }}>●</span>
                 <span>{label}</span>
@@ -78,7 +80,7 @@ function AboutModal({ onClose, onOpenLink }) {
         </div>
         <a href="https://github.com/solpop-arch/vibe"
           onClick={e => { e.preventDefault(); onOpenLink(e.currentTarget.href) }}
-          style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--accent)', textDecoration:'none' }}>
+          style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--link)', textDecoration:'none' }}>
           github.com/solpop-arch/vibe ↗
         </a>
         <button onClick={onClose}
@@ -136,6 +138,7 @@ function App() {
   const [explorerAtRoot, setExplorerAtRoot]     = useState(true)
   const [refreshKey, setRefreshKey]             = useState(0)
   const [theme, setTheme]                       = useState(() => localStorage.getItem('vibe-theme') || 'light')
+  const [palette, setPalette]                   = useState(loadPalette)
   const [aboutOpen, setAboutOpen]               = useState(false)
   const [rootPath, setRootPath]                 = useState('')
   const [changedFiles, setChangedFiles]         = useState(new Set())
@@ -204,6 +207,11 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : '')
     localStorage.setItem('vibe-theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-palette', palette)
+    localStorage.setItem(PALETTE_KEY, palette)
+  }, [palette])
 
   useEffect(() => {
     localStorage.setItem('vibe-sidebar-width', String(sidebarWidth))
@@ -1006,7 +1014,7 @@ function App() {
   }
 
   const noticeBox = notices.length > 0 && (
-    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
+    <div role="alert" style={{ position:'fixed', right:'16px', bottom:'34px', maxWidth:'70%', background:'var(--surface)', border:'1px solid var(--error)', borderRadius:'8px', padding:'10px 14px', display:'flex', gap:'12px', alignItems:'flex-start', zIndex:900, boxShadow:'0 8px 32px var(--shadow)' }}>
       <div style={{ fontSize:'12px', color:'var(--text)', lineHeight:1.6, wordBreak:'break-all' }}>
         {notices.map(msg => <div key={msg}>{msg}</div>)}
       </div>
@@ -1104,12 +1112,7 @@ function App() {
             onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}
             onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.color='var(--muted)' }}
             style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'1px 6px', fontSize:'11px', cursor:'pointer', transition:'all 150ms' }}>+</button>
-          <button onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')} title="⌘⇧L"
-            onMouseEnter={e => { e.currentTarget.style.background='var(--surface)'; e.currentTarget.style.color='var(--text)' }}
-            onMouseLeave={e => { e.currentTarget.style.background='none'; e.currentTarget.style.color='var(--muted)' }}
-            style={{ background:'none', border:'1px solid var(--border)', color:'var(--muted)', borderRadius:'4px', padding:'2px 8px', fontSize:'10px', cursor:'pointer', fontFamily:FONT_UI, transition:'all 150ms' }}>
-            {isDark ? 'Light' : 'Dark'}
-          </button>
+          <AppearanceMenu theme={theme} palette={palette} onTheme={setTheme} onPalette={setPalette} />
           <button onClick={() => setAboutOpen(true)}
             onMouseEnter={e => { e.currentTarget.style.color='var(--text)' }}
             onMouseLeave={e => { e.currentTarget.style.color='var(--muted)' }}

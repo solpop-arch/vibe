@@ -136,7 +136,7 @@ describe('FileViewer edit pane', () => {
   it('shows textarea with edit content and matching line numbers', () => {
     const { container } = edit()
     expect(screen.getByRole('textbox').value).toBe('ab\ncd')
-    expect(container.querySelector('pre').textContent).toBe('1\n2')
+    expect([...container.querySelectorAll('.edit-line')].map(l => l.textContent)).toEqual(['ab', 'cd'])
     expect(screen.getByText('2 lines')).toBeTruthy()
   })
   it('typing forwards to onEditContentChange', () => {
@@ -382,6 +382,6 @@ describe('FileViewer scroll reporting', () => {
     Object.defineProperty(el, 'clientHeight', { value: 100, configurable: true })
     el.scrollTop = 100
     fireEvent.scroll(el)
-    expect(props.onScrollChange).toHaveBeenLastCalledWith({ type: 'md', ratio: 0.5 })
+    expect(props.onScrollChange).toHaveBeenLastCalledWith({ type: 'md', ratio: 0.5, top: 100 })
   })
 })

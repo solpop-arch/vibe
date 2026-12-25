@@ -93,7 +93,7 @@ function GraphView({ data, onNodeClick }) {
 
     nodeG.append('circle')
       .attr('r', d => d.isOrphan ? ORPHAN_R : NODE_R)
-      .attr('fill', d => d.isOrphan ? 'var(--muted)' : 'var(--accent)')
+      .attr('fill', d => d.isOrphan ? 'var(--muted)' : 'var(--link)')
       .attr('fill-opacity', 0.85)
       .attr('stroke', 'var(--surface)')
       .attr('stroke-width', 1.5)

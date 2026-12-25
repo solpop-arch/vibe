@@ -1,18 +1,65 @@
-import { useRef, useEffect, useCallback, useMemo } from 'react'
+import { useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { resolveKey, EDIT_FONT_PX, LINE_HEIGHT_PX, EDIT_PADDING_PX, LINE_NUM_WIDTH, FONT_MONO } from '../constants'
 import { handleOutlineKey, continueList } from '../outline'
 
-// Line-numbered textarea. The parent owns `textareaRef` (it restores scroll and focus
+const GUTTER = `calc(${LINE_NUM_WIDTH} + 13px)`  // digits, their 12px gap, the rule
+const BOTTOM_ROOM = 40  // lets the mirror scroll as far as a textarea with a scrollbar
+
+// Make `root` hold one box per line, touching only the lines that changed.
+function syncLines(root, prev, next) {
+  let head = 0
+  while (head < prev.length && head < next.length && prev[head] === next[head]) head++
+  let tail = 0
+  while (tail < prev.length - head && tail < next.length - head && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++
+  const oldCount = prev.length - head - tail
+  const newCount = next.length - head - tail
+  const reused = Math.min(oldCount, newCount)
+  // A zero-width space gives an empty line its height.
+  for (let i = 0; i < reused; i++) root.children[head + i].textContent = next[head + i] || '\u200b'
+  for (let i = reused; i < oldCount; i++) root.children[head + reused].remove()
+  if (newCount > reused) {
+    const added = document.createDocumentFragment()
+    for (let i = reused; i < newCount; i++) {
+      const line = document.createElement('div')
+      line.className = 'edit-line'
+      line.textContent = next[head + i] || '\u200b'
+      added.appendChild(line)
+    }
+    root.insertBefore(added, root.children[head + reused] ?? null)
+  }
+}
+
+// Line-numbered textarea. Behind it, a mirror lays out the same text with the same
+// wrapping, so each number sits beside the line it counts. The parent owns `textareaRef` (it restores scroll and focus
 // when entering edit mode) and the wrap flag (survives leaving and re-entering edit).
 const EditPane = ({
   textareaRef, editContent, isMd, editZoom, wrapEnabled, resetKey,
-  onEditContentChange, onSave, onExitEdit, onToggleWrap,
+  onEditContentChange, onSave, onExitEdit, onToggleWrap, onPositionChange,
 }) => {
-  const lineNumbersRef = useRef(null)
+  const mirrorRef = useRef(null)
+  const linesRef = useRef(null)
+  const prevLinesRef = useRef([])
+  const widthRef = useRef(0)
+
+  const syncMirror = useCallback(() => {
+    const ta = textareaRef.current
+    if (!ta || !mirrorRef.current) return
+    // The mirror wraps at the textarea's width, which its scrollbar narrows.
+    if (ta.clientWidth !== widthRef.current) {
+      widthRef.current = ta.clientWidth
+      linesRef.current.style.width = ta.clientWidth ? `calc(${GUTTER} + ${ta.clientWidth}px)` : ''
+    }
+    mirrorRef.current.scrollTop = ta.scrollTop
+  }, [textareaRef])
+
+  const reportPosition = useCallback((ta) => {
+    onPositionChange?.({ top: ta.scrollTop, start: ta.selectionStart, end: ta.selectionEnd })
+  }, [onPositionChange])
 
   const handleTextareaScroll = useCallback((e) => {
-    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = e.currentTarget.scrollTop
-  }, [])
+    syncMirror()
+    reportPosition(e.currentTarget)
+  }, [syncMirror, reportPosition])
 
   const handleTextareaKeyDown = useCallback((e) => {
     // Design Ref: §4 — markdown files get outliner keymaps (Tab/Shift+Tab/Cmd+Arrow).
@@ -65,41 +112,48 @@ const EditPane = ({
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onExitEdit() }
   }, [isMd, editContent, onEditContentChange, onSave, onExitEdit, onToggleWrap, textareaRef])
 
-  const lineNumbersText = useMemo(() => {
-    let n = 1
-    for (let i = 0; i < editContent.length; i++) if (editContent[i] === '\n') n++
-    return Array.from({ length: n }, (_, i) => String(i + 1)).join('\n')
-  }, [editContent])
   const editFontPx = EDIT_FONT_PX * editZoom
   const editLinePx = LINE_HEIGHT_PX * editZoom
 
+  useLayoutEffect(() => {
+    const lines = editContent.split(/\r\n|\r|\n/)  // the textarea normalizes line endings
+    syncLines(linesRef.current, prevLinesRef.current, lines)
+    prevLinesRef.current = lines
+    syncMirror()
+  }, [editContent, wrapEnabled, editZoom, syncMirror])
+
   useEffect(() => {
-    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = 0
+    if (typeof ResizeObserver === 'undefined' || !textareaRef.current) return
+    const observer = new ResizeObserver(syncMirror)
+    observer.observe(textareaRef.current)
+    return () => observer.disconnect()
+  }, [syncMirror, textareaRef])
+
+  useEffect(() => {
+    if (mirrorRef.current) mirrorRef.current.scrollTop = 0
   }, [resetKey])
 
+  // Shared by the textarea and the mirror: any difference would shift the wrapping.
+  // No letter-spacing here: it turns off WebKit's fast text layout, which made
+  // typing in a 5,000-line file several times slower.
+  const wrapping = wrapEnabled
+    ? { whiteSpace:'pre-wrap', wordBreak:'keep-all', overflowWrap:'break-word' }
+    : { whiteSpace:'pre', wordBreak:'normal', overflowWrap:'normal' }
+
   return (
-    <div style={{ display:'flex', flex:1, overflow:'hidden', minHeight:0 }}>
-      <pre ref={lineNumbersRef} style={{
-        margin: 0,
-        padding: `${EDIT_PADDING_PX}px 12px 0 0`,
-        width: LINE_NUM_WIDTH,
-        flexShrink: 0,
-        overflow: 'hidden',
-        borderRight: '1px solid var(--border)',
-        background: 'var(--surface)',
-        fontFamily: FONT_MONO,
-        fontSize: `${editFontPx}px`,
-        lineHeight: `${editLinePx}px`,
-        color: 'var(--border)',
-        textAlign: 'right',
-        userSelect: 'none',
-        whiteSpace: 'pre',
-      }}>{lineNumbersText}</pre>
-      <textarea ref={textareaRef} value={editContent} onChange={e => onEditContentChange(e.target.value)} onKeyDown={handleTextareaKeyDown}
+    <div style={{ position:'relative', flex:1, overflow:'hidden', minHeight:0, fontFamily:FONT_MONO, fontSize:`${editFontPx}px`, lineHeight:`${editLinePx}px`, background:'var(--surface)' }}>
+      <div ref={mirrorRef} aria-hidden="true" data-testid="line-mirror" style={{ position:'absolute', inset:0, overflow:'hidden', userSelect:'none' }}>
+        <div ref={linesRef} style={{ counterReset:'edit-line', padding:`${EDIT_PADDING_PX}px 0 ${EDIT_PADDING_PX + BOTTOM_ROOM}px`, ...wrapping }} />
+      </div>
+      <div style={{ position:'absolute', top:0, bottom:0, left:`calc(${LINE_NUM_WIDTH} + 12px)`, width:'1px', background:'var(--border)' }} />
+      <textarea ref={textareaRef} value={editContent}
+        onChange={e => { onEditContentChange(e.target.value); reportPosition(e.target) }}
+        onSelect={e => reportPosition(e.currentTarget)}
+        onKeyDown={handleTextareaKeyDown}
         onScroll={handleTextareaScroll}
         spellCheck={false}
         wrap={wrapEnabled ? 'soft' : 'off'}
-        style={{ flex:1, background:'var(--surface)', color:'var(--text)', border:'none', outline:'none', resize:'none', padding:`${EDIT_PADDING_PX}px`, fontFamily:FONT_MONO, fontSize:`${editFontPx}px`, lineHeight:`${editLinePx}px`, letterSpacing:'0.01em', whiteSpace: wrapEnabled ? 'pre-wrap' : 'pre', wordBreak: wrapEnabled ? 'break-all' : undefined }} />
+        style={{ position:'absolute', top:0, left:GUTTER, width:`calc(100% - ${GUTTER})`, height:'100%', background:'transparent', color:'var(--text)', border:'none', outline:'none', resize:'none', margin:0, padding:`${EDIT_PADDING_PX}px`, fontFamily:FONT_MONO, fontSize:`${editFontPx}px`, lineHeight:`${editLinePx}px`, ...wrapping }} />
     </div>
   )
 }

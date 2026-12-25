@@ -40,7 +40,7 @@ const ViewerHeader = ({
     )}
 
     {externallyChanged && (
-      <span onClick={onReload} title="Press L to reload" style={{ fontSize:'10px', color:'var(--warning, #b8860b)', background:'var(--warning-sub, #fdf6e3)', padding:'1px 6px', borderRadius:'4px', cursor:'pointer', flexShrink:0, fontFamily:FONT_UI }}>
+      <span onClick={onReload} title="Press L to reload" style={{ fontSize:'10px', color:'var(--warning)', cursor:'pointer', flexShrink:0, fontFamily:FONT_UI }}>
         changed externally
       </span>
     )}

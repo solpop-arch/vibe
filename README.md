@@ -49,7 +49,7 @@ This is especially useful when returning to a project after an AI session — yo
 
 **Multiple projects** — Register projects and switch between them with Cmd+1–9.
 
-**Dark mode** — Warm walnut-toned dark theme. Toggle with Ctrl+Shift+L.
+**Light, dark and color** — Indigo by default, or Rust, each in light and dark. Pick from the Theme button in the footer; ⌘⇧L (Ctrl+Shift+L on Windows/Linux) switches light and dark.
 
 <br>
 
@@ -137,3 +137,5 @@ Tauri v2 · Rust · React + Vite · react-markdown · react-syntax-highlighter �
 ## License
 
 [Mozilla Public License 2.0](./LICENSE)
+
+Bundled fonts (Instrument Serif, Geist, JetBrains Mono) are under the [SIL Open Font License 1.1](./client/public/licenses/).

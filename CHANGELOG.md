@@ -11,6 +11,13 @@
 - A home-sized folder shows and watches its top level only; a folder with more than 50,000 entries shows its top level only
 - Overwrite, delete and discard questions are asked in the app, with Cancel as the default
 - Coming back to the window re-reads the open files
+- The first screen lists projects with search and keyboard selection; removing one can be undone
+- Changed files can be walked with the arrow keys, and "+N more" opens the rest
+- Tabs with the same file name show their folder; the inline diff wraps long lines
+- Larger body text (15px) in documents; wide tables scroll on their own; smaller git status dots
+- New default colors: Indigo, with a matching logo dot and app icon. The earlier rust accent stays selectable as "Rust"
+- The footer's Theme button picks light/dark and color in one menu (⌘⇧L still switches light/dark)
+- Easier-to-read muted text and clearer separation between links, changes and search matches
 
 ### Fixed
 - Your own saves no longer show as "changed externally"; real outside changes are flagged on every edited tab and checked again before saving
@@ -20,6 +27,13 @@
 - Renaming a link moves the link, not the file it points to
 - A file deleted while being edited can be saved again
 - Ticking a checkbox and editing at once no longer loses the tick; your own deletes and renames are not marked as changes
+- The app's own fonts now ship inside it — the security policy had been blocking them
+- Korean text no longer breaks in the middle of a word, and Korean titles are no longer slanted
+- Wrapped lines in the editor keep their line numbers; side-by-side diff shows both sides, and long sentences wrap
+- Editing, viewing a diff, switching tabs or an outside change no longer loses your place
+- Table-of-contents and footnote links work; numbered and quoted checkboxes can be ticked
+- Hard-to-see hints on the start screen and line numbers are readable
+- Projects are no longer limited to 10 — adding an eleventh dropped the first
 
 ## [1.2.0] - 2026-05-12
 

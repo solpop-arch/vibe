@@ -14,7 +14,7 @@ AI CLI(Claude Code, Gemini CLI 등)로 코딩하는 개발자. AI가 코드를 �
 - **디버거·컴파일러 없음.** AI 협업에 필요 없는 기능은 없앤다.
 - **차분한 도구.** 집중을 방해하지 않는다. 알림보다 subtle 인디케이터, 모달보다 인라인.
 - **단순함 우선.** "이거 없으면 정말 불편한가?" 먼저 묻는다.
-+ **마크다운 1급 시민.** 코드 파일과 동등하게, 또는 그 이상으로 md 파일을 잘 다룬다.
+- **마크다운 1급 시민.** 코드 파일과 동등하게, 또는 그 이상으로 md 파일을 잘 다룬다.
 
 ---
 
@@ -105,7 +105,7 @@ md 문서가 `src/components/Chart.tsx`를 언급하면 링크로 인식. 코드
 
 Claude(warm cream/coral) 계열과의 시각적 혼동을 줄이기 위한 최소 개편을 v1.1.0 트랙과 함께 진행한다. 팔레트·폰트·IA 전면 교체가 아니라, 기조("차분한 도구", "문서가 인터페이스")는 유지한 채 브랜드 포인트만 정돈.
 
-- **팔레트 cool-shift** — neutral chroma 살짝 감소, rust accent 유지. 상세는 [`design/design.md`](./design/design.md) "Palette — Cool-shift" 섹션.
+- **팔레트 cool-shift** — neutral chroma 살짝 감소, rust accent 유지. 이후 Ink & Indigo(기본)와 Rust 두 색 벌로 교체됨 — [`design/design.md`](./design/design.md) "Color".
 - **로고 마침표** — `vibe` Instrument Serif italic 끝에 accent 색 `.` 추가. 앱 아이콘·파비콘·DMG·About 모달 일관 반영.
 
 대시보드 전면 개편안(ActionCard, Activity timeline, Actor 탐지, cool ink/paper 전체 전복)은 [`design/vibe-design-system-v2-proposal.md`](./design/vibe-design-system-v2-proposal.md)에 **deferred로 보관**. markdown 1급 시민 기능(그래프 뷰, 링크 탐색 등)이 새로운 surface를 만들면 그때 이 제안서를 재료로 꺼내 재설계한다. 지금은 조용한 도구 기조가 우선.
@@ -127,7 +127,7 @@ Claude(warm cream/coral) 계열과의 시각적 혼동을 줄이기 위한 최�
 - 상대경로: `[x](./foo.md)`, `[x](../bar/baz.md)`
 - 절대경로: `[x](/docs/foo.md)` (프로젝트 루트 기준)
 - 앵커 포함: `[x](./foo.md#section)` — 파일은 열고 앵커는 별도 처리
-- 앵커만: `[x](#section)` — 같은 문서, 링크로 처리하지 않음
+- 앵커만: `[x](#section)` — 같은 문서. 링크 그래프에는 넣지 않고, 뷰어에서는 GitHub식 이름표가 붙은 그 제목으로 이동
 - 이미지: `![](./img.png)` — 링크 그래프에서 제외
 - 코드블록 내부 링크는 무시 (예시 코드일 수 있음)
 
@@ -140,9 +140,7 @@ Claude(warm cream/coral) 계열과의 시각적 혼동을 줄이기 위한 최�
 | 문서 | 역할 |
 |---|---|
 | **[이 문서]** | 제품 정의, 원칙, 방향 — 모든 문서의 루트 |
-| [`dev/dev-log.md`](./dev/dev-log.md) | 페이즈별 개발 히스토리 + 다음 계획 |
-| [`dev/phase5-v1.0.2-viewer-usability.md`](./dev/phase5-v1.0.2-viewer-usability.md) | v1.0.2 뷰어 사용성 + 대시보드 개선 스펙 (완료) |
-| [`architecture/system-architecture-v1.0.0.md`](./architecture/system-architecture-v1.0.0.md) | 시스템 아키텍처 (Tauri, Rust 백엔드, React 구조) — v1.0.0 기준 |
-| [`architecture/git-status-badges.md`](./architecture/git-status-badges.md) | git 상태 배지 전체 흐름 (Rust→JS→Explorer, 5색 분류, dirtyDirs) |
+| [`architecture/system-architecture.md`](./architecture/system-architecture.md) | 시스템 아키텍처 (Tauri, Rust 백엔드, React 구조) |
 | [`design/design.md`](./design/design.md) | 디자인 시스템 (색상, 타이포, 컴포넌트 스펙) — 현 시스템 |
 | [`design/vibe-design-system-v2-proposal.md`](./design/vibe-design-system-v2-proposal.md) | 대시보드·IA 전면 개편 제안 — deferred. markdown 기능 확충 이후 재논의 |
+| [`../CHANGELOG.md`](../CHANGELOG.md) | 버전별 바뀐 점 |

@@ -71,10 +71,10 @@ export default function BacklinksPanel({ path, rootPath, onLinkOpen }) {
                 transition:'background 100ms, border-color 100ms',
                 borderRadius:'2px',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-2)'; e.currentTarget.style.borderLeftColor = 'var(--accent)' }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-2)'; e.currentTarget.style.borderLeftColor = 'var(--link)' }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderLeftColor = 'transparent' }}
             >
-              <div style={{ fontFamily:FONT_MONO, fontSize:'11.5px', color:'var(--accent)' }}>
+              <div style={{ fontFamily:FONT_MONO, fontSize:'11.5px', color:'var(--link)' }}>
                 {relPath(b.source, rootPath)}
                 <span style={{ color:'var(--muted)' }}>:{b.line}</span>
               </div>

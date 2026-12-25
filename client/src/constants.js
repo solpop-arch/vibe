@@ -6,9 +6,10 @@ export const EDIT_PADDING_PX = 16
 export const LINE_NUM_WIDTH = '5ch'
 
 // ── Font family constants ────────────────────────────────────────────────────
-export const FONT_MONO  = "'JetBrains Mono',monospace"
-export const FONT_SERIF = "'Instrument Serif',serif"
-export const FONT_UI    = "'Geist',sans-serif"
+// Stacks live in index.html so every surface shares the same Korean fallback.
+export const FONT_MONO  = 'var(--font-code)'
+export const FONT_SERIF = 'var(--font-title)'
+export const FONT_UI    = 'var(--font-ui)'
 
 // ── Korean keyboard ───────────────────────────────────────────────────────────
 const KEY_ALIASES = {
@@ -20,15 +21,11 @@ export const resolveKey = (key) => (KEY_ALIASES[key] ?? key).toLowerCase()
 
 // ── File icons ───────────────────────────────────────────────────────────────
 export const ICON_MAP = {
-  jsx: { ch:'⚛', color:'#C85A2A' }, tsx: { ch:'⚛', color:'#3178C6' },
-  js:  { ch:'⚡', color:'#D4A017' }, ts:  { ch:'⬡', color:'#3178C6' },
-  rs:  { ch:'⬢', color:'#CE422B' }, py:  { ch:'⬢', color:'#3572A5' }, go: { ch:'⬢', color:'#00ADD8' },
-  md:  { ch:'✦', color:'var(--muted)' }, mdx: { ch:'✦', color:'var(--muted)' }, txt: { ch:'✦', color:'var(--muted)' },
-  json:{ ch:'{ }', color:'var(--muted)' }, toml:{ ch:'⊕', color:'var(--muted)' }, yaml:{ ch:'⊕', color:'var(--muted)' }, yml:{ ch:'⊕', color:'var(--muted)' },
-  html:{ ch:'◇', color:'#E34C26' }, css:{ ch:'◈', color:'#563D7C' }, scss:{ ch:'◈', color:'#563D7C' },
-  sh:{ ch:'$', color:'var(--muted)' }, lock:{ ch:'⊘', color:'var(--muted)' },
+  jsx: '⚛', tsx: '⚛', js: '⚡', ts: '⬡', rs: '⬢', py: '⬢', go: '⬢',
+  md: '✦', mdx: '✦', txt: '✦', json: '{ }', toml: '⊕', yaml: '⊕', yml: '⊕',
+  html: '◇', css: '◈', scss: '◈', sh: '$', lock: '⊘',
 }
-export const getIcon = (name) => { const ext = name.split('.').pop()?.toLowerCase(); return ICON_MAP[ext] || { ch:'·', color:'var(--muted)' } }
+export const getIcon = (name) => { const ext = name.split('.').pop()?.toLowerCase(); return { ch: ICON_MAP[ext] || '·' } }
 
 const DOC_ICON_MAP = { 'CLAUDE.md':'⚙︎', 'DESIGN.md':'◈', 'README.md':'✦', 'readme.md':'✦', 'TODO.md':'☐', 'todo.md':'☐', 'CHANGELOG.md':'◉', 'changelog.md':'◉', 'LICENSE':'§', 'LICENSE.md':'§' }
 export const getDocIcon = (name) => DOC_ICON_MAP[name] || getIcon(name).ch
@@ -37,7 +34,8 @@ export const getDocIcon = (name) => DOC_ICON_MAP[name] || getIcon(name).ch
 export const DOC_EXTENSIONS = new Set(['md','mdx','txt','rst','doc','docx','pdf'])
 export const DOC_FOLDERS    = new Set(['docs','doc','documentation','notes','wiki','pages','tasks'])
 export const EXT_TO_LANG = { js:'JavaScript', jsx:'JSX', ts:'TypeScript', tsx:'TSX', rs:'Rust', py:'Python', css:'CSS', scss:'CSS', html:'HTML', json:'JSON', toml:'TOML', md:'Markdown', mdx:'Markdown', sh:'Shell' }
-export const LANG_COLORS = { JSX:'#E8703A', JavaScript:'#F0C945', TypeScript:'#3178C6', TSX:'#61DAFB', Rust:'#9C4221', Python:'#3572A5', CSS:'#563D7C', HTML:'#E34C26', JSON:'#A0A0A0', TOML:'#9C4221', Markdown:'#5D8FBD', Shell:'#89E051', Other:'#857B70' }
+export const LANG_COLORS = Object.fromEntries(['JSX','JavaScript:js','TypeScript:ts','TSX','Rust','Python','CSS','HTML','JSON','TOML','Markdown','Shell','Other']
+  .map(entry => { const [lang, key] = entry.split(':'); return [lang, `var(--lang-${key ?? lang.toLowerCase()})`] }))
 
 // ── Footer shortcut arrays ────────────────────────────────────────────────────
 export const SHORTCUTS_VIEWER_VIEW       = [['E','Edit'], ['Space','Scroll'], ['⌘F','Search'], ['⌘B','Sidebar'], ['Esc','Close']]
@@ -51,10 +49,10 @@ export const SHORTCUTS_EXPLORER          = [['↑↓','Navigate'], ['A','New'], 
 // 5 states with distinct colors. Folder bubble-up priority: deleted > modified > renamed > added > untracked
 const GIT_BADGES = {
   added:     { glyph: '●', color: 'var(--success)' },   // green   — staged new file
-  untracked: { glyph: '●', color: '#4DA8A4' },           // teal    — new, not staged
+  untracked: { glyph: '●', color: 'var(--git-untracked)' }, // teal    — new, not staged
   modified:  { glyph: '●', color: 'var(--warning)' },   // orange  — changed
   deleted:   { glyph: '●', color: 'var(--error)' },     // red     — gone
-  renamed:   { glyph: '●', color: '#7B9FD4' },           // steel blue — neutral transform
+  renamed:   { glyph: '●', color: 'var(--git-renamed)' }, // steel blue — neutral transform
 }
 export const GIT_STATE_PRIORITY = ['deleted', 'modified', 'renamed', 'added', 'untracked']
 export const GIT_STATE_RANK = Object.fromEntries(GIT_STATE_PRIORITY.map((s, i) => [s, i]))
@@ -92,7 +90,7 @@ export const CODE_ROW_STYLE = {
 }
 export const CODE_ROW_LINENUM_STYLE = {
   display: 'inline-block', width: LINE_NUM_WIDTH, paddingRight: '12px',
-  color: 'var(--border)', userSelect: 'none', flexShrink: 0, textAlign: 'right', boxSizing: 'border-box',
+  color: 'var(--muted)', userSelect: 'none', flexShrink: 0, textAlign: 'right', boxSizing: 'border-box',
   position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 1,
 }
 export const CODE_ROW_TOKEN_STYLE = { flex: '0 0 auto' }
@@ -116,33 +114,7 @@ export const getIndent = (depth) => INDENT[depth] ?? (12 + depth * 16)
 export const EXT_TO_DISPLAY = { js:'js', jsx:'jsx', ts:'ts', tsx:'tsx', rs:'rs', py:'py', md:'md', css:'css', html:'html', json:'json', toml:'toml', sh:'sh' }
 
 // ── Project list helpers ─────────────────────────────────────────────────────
-const PROJECTS_KEY = 'vibe-projects'
-export const loadProjects = () => { try { return JSON.parse(localStorage.getItem(PROJECTS_KEY)) || [] } catch { return [] } }
-export const saveProjects = (list) => localStorage.setItem(PROJECTS_KEY, JSON.stringify(list))
-export const addProject = (path) => {
-  const list = loadProjects()
-  if (list.some(p => p.path === path)) return list
-  const name = basenameOf(path)
-  list.push({ path, name })
-  if (list.length > 10) list.shift()
-  saveProjects(list)
-  return list
-}
-export const removeProject = (path) => {
-  const list = loadProjects().filter(p => p.path !== path)
-  saveProjects(list)
-  return list
-}
-export const reorderProjects = (fromIdx, slot) => {
-  const list = loadProjects()
-  if (fromIdx < 0 || fromIdx >= list.length || slot < 0 || slot > list.length) return list
-  if (slot === fromIdx || slot === fromIdx + 1) return list
-  const [item] = list.splice(fromIdx, 1)
-  const insertAt = slot > fromIdx ? slot - 1 : slot
-  list.splice(insertAt, 0, item)
-  saveProjects(list)
-  return list
-}
+export { loadProjects, saveProjects, addProject, reorderProjects } from './projectStore'
 
 export function formatAge(ms) {
   const s = Math.floor((Date.now() - ms) / 1000)

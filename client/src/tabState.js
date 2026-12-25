@@ -53,11 +53,14 @@ export function saveConflict(t, disk, next) {
 }
 
 // Flip the `[ ]` / `[x]` task marker on a 1-based source line. Returns new content, or null.
+// The marker may follow a bullet or a number, at any depth of quotes and nested lists.
+const TASK_LINE = /^((?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])\s))*\s*(?:[-*+]|\d{1,9}[.)])\s+)\[([ xX])\]/
+
 export function toggleTaskAtLine(content, lineNumber) {
   const lines = content.split('\n')
   const i = lineNumber - 1
   if (i < 0 || i >= lines.length) return null
-  const m = lines[i].match(/^(\s*[-*+]\s+)\[([ xX])\]/)
+  const m = lines[i].match(TASK_LINE)
   if (!m) return null
   lines[i] = m[1] + '[' + (m[2] === ' ' ? 'x' : ' ') + ']' + lines[i].slice(m[1].length + 3)
   return lines.join('\n')
