@@ -528,6 +528,7 @@ const hold = (fn) => {
   const real = fn.getMockImplementation()
   fn.mockImplementationOnce((...args) => new Promise((resolve, reject) => {
     gate.release = async () => { await act(async () => { await real(...args).then(resolve, reject) }); await tick() }
+    gate.fail = async (e) => { await act(async () => { reject(e) }); await tick() }
   }))
   return gate
 }
@@ -1034,18 +1035,28 @@ describe('R15 reloading the webview', () => {
 
   it('is not offered by the webview menu, which stays for text', async () => {
     await start()
-    const held = (el) => !fireEvent.contextMenu(el)
-    expect(held(document.body)).toBe(true)
-    const field = document.body.appendChild(document.createElement('textarea'))
-    expect(held(field)).toBe(false)
-    field.remove()
-    const words = document.body.appendChild(document.createElement('p'))
-    words.textContent = 'some words'
-    window.getSelection().selectAllChildren(words)
-    expect(held(words)).toBe(false)
-    window.getSelection().removeAllRanges()
-    expect(held(words)).toBe(true)
-    words.remove()
+    const held = (el, at = {}) => !fireEvent.contextMenu(el, at)
+    const add = (tag, props) => document.body.appendChild(Object.assign(document.createElement(tag), props))
+    const field = add('textarea'), check = add('input', { type: 'checkbox' })
+    const words = add('p', { textContent: 'some words' }), link = add('a', { href: 'b.md', textContent: 'b' })
+    const rects = Range.prototype.getClientRects
+    Range.prototype.getClientRects = () => [{ left: 10, right: 90, top: 10, bottom: 30 }]
+    try {
+      expect(held(document.body)).toBe(true)
+      expect(held(field)).toBe(false)
+      expect(held(check)).toBe(true)
+      expect(held(words, { clientX: 20, clientY: 20 })).toBe(true)
+      window.getSelection().selectAllChildren(words)
+      expect(held(words, { clientX: 20, clientY: 20 })).toBe(false)
+      expect(held(document.body, { clientX: 20, clientY: 200 })).toBe(true)
+      // WebKit selects the link under the pointer first.
+      window.getSelection().selectAllChildren(link)
+      expect(held(link, { clientX: 20, clientY: 20 })).toBe(true)
+    } finally {
+      window.getSelection().removeAllRanges()
+      Range.prototype.getClientRects = rects
+      for (const el of [field, check, words, link]) el.remove()
+    }
   })
 })
 
@@ -1073,6 +1084,25 @@ describe('R16 typing while the next project is being opened', () => {
     expect(api.setRoot).toHaveBeenLastCalledWith('/cur')
     await clickButton('Cancel')
     expect(text('shown')).toBe(A)
+    expect(text('content')).toBe('late')
+  })
+
+  it('goes back to the open project when a second switch fails after the first gave way', async () => {
+    localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/cur' }, { path: '/other' }, { path: '/gone' }]))
+    const toProject = async (n) => { fireEvent.keyDown(document.activeElement || window, { key: n, metaKey: true }); await tick() }
+    await start()
+    await click('edit')
+    const first = hold(api.setRoot)
+    await toProject('2')
+    typed = 'late'
+    await click('type')
+    const second = hold(api.setRoot)
+    await toProject('3')
+    await clickButton('Discard')
+    await first.release()
+    expect(api.setRoot).toHaveBeenLastCalledWith('/gone')
+    await second.fail(new Error('no such folder'))
+    expect(api.setRoot).toHaveBeenLastCalledWith('/cur')
     expect(text('content')).toBe('late')
   })
 

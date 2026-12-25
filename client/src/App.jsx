@@ -57,6 +57,11 @@ const missingText = (path, missing) => missing === 'folder'
   : `${path} was deleted or moved. Save to create it again.`
 
 const isReloadKey = (e) => e.key === 'F5' || ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 'r')
+const isOverSelection = (x, y) => {
+  const selection = window.getSelection()
+  if (!selection.rangeCount || selection.isCollapsed) return false
+  return [...selection.getRangeAt(0).getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+}
 // Whether two reads of a path found the same thing.
 const sameDisk = (a, b) => a.content === b.content && a.error === b.error
 
@@ -93,6 +98,7 @@ function App() {
   if (!diskRef.current) diskRef.current = createPathQueue()
   const writesRef          = useRef(new Set())   // in-flight disk writes to finish before setRoot
   const switchSeqRef       = useRef(0)           // the latest project switch asked for
+  const backendRootRef = useRef(null)  // the folder Rust lists and watches
   const switchDoneRef      = useRef(null)        // settles with that switch
   const tabsOwnerRef       = useRef(null)        // rootPath whose tabs are live and ready to persist
   const explorerFocusedRef = useRef(false)
@@ -661,11 +667,17 @@ function App() {
     const dropped = new Map(tabsRef.current.filter(isTabDirty).map(t => [t.id, t.editContent]))
     const run = async () => {
       while (writesRef.current.size) await Promise.all([...writesRef.current])
-      await api.setRoot(path)
+      try { await api.setRoot(path) } catch (e) {
+        // An earlier switch that gave way to this one may have left its folder.
+        if (seq === switchSeqRef.current && rootPathRef.current && backendRootRef.current !== rootPathRef.current) await api.setRoot(rootPathRef.current)
+        throw e
+      }
+      backendRootRef.current = path
       if (tabsRef.current.some(t => isTabDirty(t) && dropped.get(t.id) !== t.editContent)) {
         // A later switch compares with the same text and does the asking.
         if (seq !== switchSeqRef.current) return
         await api.setRoot(rootPathRef.current)
+        backendRootRef.current = rootPathRef.current
         // `background`: a failure is reported here, whether or not it asks.
         guard(anyTab, () => switchProject(path, then), { onError: () => notifyFolderError(path), background: true })
         return
@@ -1065,7 +1077,11 @@ function App() {
     window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
-      if (origin?.isConnected) origin.focus()
+      // What had the focus may be gone, as the project search is after a pick.
+      const back = origin?.isConnected && origin !== document.body ? origin
+        : activeFocusRef.current === 'explorer' ? explorerRef.current
+          : viewerRef.current?.querySelector('textarea') || viewerRef.current
+      back?.focus()
     }
   }, [modal])
 
@@ -1086,9 +1102,11 @@ function App() {
       e.returnValue = ''
     }
     // WebKit does not ask on beforeunload, and its own right-click menu has
-    // Reload and Open Link. Keep that menu for text fields and selected text.
+    // Reload and Open Link. Keep that menu for text fields and for selected
+    // text under the pointer. WebKit selects a link before this event.
     const onMenu = (e) => {
-      if (e.target.closest?.('input, textarea') || String(window.getSelection())) return
+      const el = e.target.closest?.('textarea, input:not([type="checkbox"]), a')
+      if (el ? el.tagName !== 'A' : isOverSelection(e.clientX, e.clientY)) return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey, true)

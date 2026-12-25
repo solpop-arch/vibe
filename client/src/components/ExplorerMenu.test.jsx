@@ -78,3 +78,10 @@ it('stays inside the window when opened at the bottom-right corner', async () =>
     rect.mockRestore()
   }
 })
+
+it('keeps other shortcuts from the window, but lets the app quit, hide and minimize', () => {
+  render(<ExplorerMenu x={0} y={0} onClose={vi.fn()} items={twoItems(vi.fn(), vi.fn())} />)
+  const held = (key) => !fireEvent.keyDown(window, { key, metaKey:true })
+  expect(['w', 'p'].map(held)).toEqual([true, true])
+  expect(['q', 'h', 'm'].map(held)).toEqual([false, false, false])
+})
