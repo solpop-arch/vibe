@@ -58,7 +58,7 @@ const ExplorerRow = ({ item, isActive, highlight, isExpanded, isChanged, dirtyDi
           }
           if (!badge) return null
           return (
-            <span title={title} style={{ fontFamily:FONT_MONO, fontSize:'12px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>
+            <span title={title} style={{ fontFamily:FONT_MONO, fontSize:'9px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>
               {badge.glyph}
             </span>
           )

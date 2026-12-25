@@ -18,8 +18,11 @@
 
 - **Directory names:** Instrument Serif italic — every dev tool uses grotesque-only. The serif italic makes folders feel annotated rather than computed. The single most surprising choice.
 - **UI / filenames / metadata:** Geist 14px — more stable than Inter at small sizes, excellent tabular numbers for file sizes and line counts. Not the overused Inter.
-- **Code / file content:** JetBrains Mono — `letter-spacing: 0.01em` applied. Barely perceptible. Makes code feel like typeset prose rather than a terminal dump.
-- **Loading:** Google Fonts CDN — `Instrument+Serif:ital@0;1` + `Geist:wght@300;400;500;600` + `JetBrains+Mono:wght@400;500`
+- **Code / file content:** JetBrains Mono — `letter-spacing: 0.01em` applied. Barely perceptible. Makes code feel like typeset prose rather than a terminal dump. 편집기에는 자간을 넣지 않는다(WebKit에서 긴 파일 타이핑이 몇 배 느려진다). 합자는 끄고 원문 그대로 보인다.
+- **Loading:** 앱에 넣은 글꼴만 쓴다. CSP(`style-src 'self'`)가 바깥 글꼴을 막는다. `@fontsource`의 Instrument Serif, `@fontsource-variable`의 Geist·JetBrains Mono를 버전 고정으로 두고 `client/src/fonts.css`가 Latin·Latin Extended의 보통·이탤릭만 싣는다. 라이선스(SIL OFL 1.1)는 `client/public/licenses/`.
+- **글꼴 묶음:** `client/index.html`의 `--font-ui`·`--font-title`·`--font-code` 셋만 쓴다. 모두 `'Apple SD Gothic Neo'`가 한글을 받는다. 코드 뷰어·마크다운 코드 블록·diff·편집기는 `--font-code` 하나다.
+- **한글 읽기:** 문서 언어는 `ko`. 본문은 `word-break: keep-all` + `overflow-wrap: anywhere`, 넓은 표는 표만 가로로 민다. 한글에는 가짜 기울임을 만들지 않는다(본문 강조만 예외). 영문 이탤릭은 실린 글꼴을 쓴다.
+- **마크다운 제목:** H1 28px(Instrument Serif italic) · H2 19 · H3 17 · H4 15 · H5 14 · H6 13(`--muted`)
 - **Scale:**
   - `xs`: 10px (swatch labels, explorer root header)
   - `sm`: 11px (footer shortcuts, metadata, labels)
@@ -36,7 +39,8 @@
   - `--link` (blue) — 마크다운 링크, 백링크·깨진 링크 출처 경로, 링크 그래프 노드. 다른 문서로 가는 길.
   - `--search-match` / `--search-current` (yellow) — 검색 결과 형광. 변경 표시와 섞이지 않게 rust를 쓰지 않는다.
 - **Claude 계열과 구분:** 아이보리 바탕 + 따뜻한 먹 조합(Claude/Anthropic)을 피한다. 바탕은 중성, 정체성은 차가운 먹 글자와 rust 액센트의 대비에서 나온다.
-- **대비:** 본문 글자·`--muted`·`--accent`·`--link`는 `--surface` 위에서 WCAG AA 4.5:1 이상.
+- **대비:** 본문 글자·`--muted`·`--accent`·`--link`는 `--surface` 위에서 WCAG AA 4.5:1 이상. `--warning`도 `--surface`·`--bg` 위에서 4.5:1 이상.
+- **색은 변수로만:** 컴포넌트에는 색 값을 적지 않는다. 값은 `client/index.html`의 CSS 변수에만 두고, 팔레트를 바꿀 때는 거기만 고친다. 아래 팔레트 밖의 변수는 코드 블록 바탕 `--code-bg`, 창 뒤 어둠막 `--scrim`, 그림자 `--shadow`·`--shadow-strong`, `--on-error`, 분류색 `--git-*`·`--pin`·`--lang-*`다. 구문 강조 색은 Prism 테마(oneLight·vscDarkPlus)를 따른다.
 
 ### Light — Daylight (default)
 
@@ -74,7 +78,7 @@
 
 ```css
 --success:  #3A7D52  (dark: #4A9E68)
---warning:  #B07A2A  (dark: #C89040)
+--warning:  #8F5F14  (dark: #C89040)
 --error:    #9B3030  (dark: #C04848)
 --info:     #2A587B  (dark: #4080A8)
 ```
@@ -93,7 +97,7 @@
 
 ```css
 .vibe-logo {
-  font-family: var(--font-serif-italic);   /* Instrument Serif italic */
+  font-family: var(--font-title);          /* Instrument Serif */
   font-style: italic;
   color: var(--text);
 }
@@ -118,12 +122,13 @@
 ## Layout
 
 - **Approach:** Grid-disciplined — strict two columns, predictable, familiar to developers
-- **Explorer pane:** 220px fixed width
+- **Explorer pane:** 기본 220px. 오른쪽 가장자리를 끌어 180~480px(창 너비의 60%까지), 더블클릭하면 기본값. `⌘B`로 숨긴다.
 - **Viewer pane:** flex 1 (fills remaining space)
 - **Max content width in viewer:** 72ch for prose/markdown, full width for code
 - **Line height in viewer:** 1.75 — generous, reading-focused
 - **Border radius:** `sm:4px md:6px lg:8px window:10px`
-- **No toolbar.** The window is two columns. Nothing else. The 22px footer is the only persistent chrome — `--muted` text on `--bg`, `1px` top border. A caption, not a toolbar.
+- **No toolbar.** 두 단이 전부다. 뷰어 위에는 열린 파일이 있을 때의 탭 바(30px, `--bg`, 활성 탭은 `--surface` + `2px` `--accent` 밑줄)와 파일 헤더(34px)가 있고, 창 아래에는 22px 푸터(`--bg` 위 `--muted` 글자, `1px` 윗선)가 있다. 푸터는 단축키 설명이지 도구 모음이 아니다.
+- **테마 전환:** 푸터의 Dark/Light 버튼 또는 `⌘⇧L`. 바로 바뀌고 다음 실행에도 유지된다.
 
 ## Explorer Conventions
 
@@ -143,13 +148,13 @@
 
 - **원칙:** 상태 표시는 가볍고 subtle하게. 큰 점(●)이나 무거운 아이콘 대신, 색상 변화 + 가벼운 텍스트 기호로.
 - **Unsaved (dirty):** 파일명 색상 `var(--text)` → `var(--accent)` 전환 (150ms) + 이름 뒤 ` *` (애스터리스크). 무거운 ● 금지.
-- **Externally changed:** 헤더에 작은 텍스트 배지 `changed externally` (10px, warning 색상). 모달이나 알림창 아님.
-- **Git status badge:** `●` 12px — 파일/대시보드 문서 행 우측 끝. 상태별 색상:
+- **Externally changed:** 헤더에 작은 텍스트 배지 `changed externally` (10px, warning 글자색만, 배경 없음). 모달이나 알림창 아님.
+- **Git status badge:** `●` 9px — 파일/대시보드 문서 행 우측 끝. 상태별 색상:
   - `added` → `var(--success)` 초록
-  - `untracked` → `#4DA8A4` 청록
+  - `untracked` → `var(--git-untracked)` 청록
   - `modified` → `var(--warning)` 주황
   - `deleted` → `var(--error)` 빨강
-  - `renamed` → `#7B9FD4` 청회색
+  - `renamed` → `var(--git-renamed)` 청회색
   - 접힌 폴더는 bubble-up. 우선순위: deleted > modified > renamed > added > untracked
 - **File-changed pulse:** accent-sub 배경 + 4px 도트, 2s ease-in-out 펄스. 인지만 시키고 방해하지 않음.
 - **Broken / Invalid Links:** 존재하지 않는 내부 링크·이미지를 가리키는 마크다운 엘리먼트.
@@ -163,7 +168,7 @@
 - **Approach:** Minimal-functional — only transitions that aid comprehension
 - **Easing:** `enter: ease-out`, `exit: ease-in`, `move: ease-in-out`
 - **Duration:** `micro: 50–100ms`, `short: 150ms`, `medium: 250ms`
-- **What gets animation:** file-changed badge pulse, hover state transitions (150ms), theme toggle (300ms)
+- **What gets animation:** file-changed badge pulse, hover state transitions (150ms)
 - **What does NOT get animation:** file tree navigation, pane switching — instant
 
 ## Decisions Log

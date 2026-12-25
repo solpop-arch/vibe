@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+- The app's own fonts now ship inside it — the security policy had been blocking them
+- Korean text no longer breaks in the middle of a word, and Korean titles are no longer slanted
+- Wrapped lines in the editor keep their line numbers; side-by-side diff shows both sides, and long sentences wrap
+- Editing, viewing a diff, switching tabs or an outside change no longer loses your place
+- Table-of-contents and footnote links work; numbered and quoted checkboxes can be ticked
+- Hard-to-see hints on the start screen and line numbers are readable
+
 ### Changed
+- Larger body text (15px) in documents; wide tables scroll on their own; smaller git status dots
 - Palette "Ink & Rust" — neutral paper, cool ink text, rust accent reserved for state (active, changed, dirty, focus). Links move to a dedicated `--link` blue; search matches use a yellow highlight. Muted text and accent now pass WCAG AA in both themes
 
 ## [1.2.0] - 2026-05-12

@@ -128,3 +128,5 @@ Tauri v2 · Rust · React + Vite · react-markdown · react-syntax-highlighter �
 ## License
 
 [Mozilla Public License 2.0](./LICENSE)
+
+Bundled fonts (Instrument Serif, Geist, JetBrains Mono) are under the [SIL Open Font License 1.1](./client/public/licenses/).

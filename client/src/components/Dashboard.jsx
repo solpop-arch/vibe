@@ -39,7 +39,7 @@ function DocItem({ doc, gitInfo, isPinned, onTogglePin, onFileOpen, age, hideDir
         {isPinned ? '◆' : '◇'}
       </button>
       {badge && (
-        <span title={gitStateLabel(gitState)} style={{ fontFamily:FONT_MONO, fontSize:'12px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>
+        <span title={gitStateLabel(gitState)} style={{ fontFamily:FONT_MONO, fontSize:'9px', color:badge.color, flexShrink:0, width:'12px', textAlign:'center', lineHeight:1 }}>{badge.glyph}</span>
       )}
       {age && (
         <span style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--muted)', flexShrink:0 }}>{age}</span>

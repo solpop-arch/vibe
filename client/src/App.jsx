@@ -37,8 +37,8 @@ function AboutModal({ onClose }) {
   const [version, setVersion] = useState('')
   useEffect(() => { getVersion().then(setVersion) }, [])
   return (
-    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'12px', padding:'36px 40px', width:'320px', display:'flex', flexDirection:'column', gap:'16px', boxShadow:'0 16px 48px rgba(0,0,0,0.2)' }}>
+    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'var(--scrim)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'12px', padding:'36px 40px', width:'320px', display:'flex', flexDirection:'column', gap:'16px', boxShadow:'0 16px 48px var(--shadow-strong)' }}>
         <div>
           <div className="vibe-logo" style={{ fontSize:'28px', fontWeight:400 }}>vibe<span className="vibe-logo-dot">.</span></div>
           <div style={{ fontFamily:FONT_MONO, fontSize:'11px', color:'var(--muted)', marginTop:'4px' }}>{version ? `v${version}` : ''}</div>
@@ -50,7 +50,7 @@ function AboutModal({ onClose }) {
         <div style={{ fontSize:'11px', color:'var(--muted)', lineHeight:2 }}>
           <div style={{ fontWeight:500, marginBottom:'4px', textTransform:'uppercase', letterSpacing:'0.08em', fontSize:'10px' }}>Git badges</div>
           <div style={{ display:'flex', flexDirection:'column', gap:'2px' }}>
-            {[['var(--success)','added'],['#4DA8A4','untracked'],['var(--warning)','modified'],['var(--error)','deleted'],['#7B9FD4','renamed']].map(([color, label]) => (
+            {[['var(--success)','added'],['var(--git-untracked)','untracked'],['var(--warning)','modified'],['var(--error)','deleted'],['var(--git-renamed)','renamed']].map(([color, label]) => (
               <div key={label} style={{ display:'flex', alignItems:'center', gap:'8px' }}>
                 <span style={{ fontFamily:FONT_MONO, fontSize:'12px', color, flexShrink:0 }}>●</span>
                 <span>{label}</span>
@@ -692,8 +692,8 @@ function App() {
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
       {pendingAction && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(26,22,18,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
-          <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
+        <div style={{ position:'fixed', inset:0, background:'var(--scrim)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
+          <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px var(--shadow)' }}>
             <p style={{ marginBottom:'20px', color:'var(--text)', fontSize:'14px' }}>저장하지 않은 변경사항이 있습니다.</p>
             <div style={{ display:'flex', gap:'8px', justifyContent:'center' }}>
               <button onClick={handleUnsavedSave} style={{ background:'var(--accent-sub)', border:'1px solid var(--accent)', color:'var(--accent)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>저장</button>

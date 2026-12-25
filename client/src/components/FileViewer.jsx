@@ -14,7 +14,18 @@ import ViewerSearchBar from './ViewerSearchBar'
 import EditPane from './EditPane'
 import { usePersistedZoom } from '../hooks/usePersistedZoom'
 import { useFileSearch } from '../hooks/useFileSearch'
-import { resolveKey, LINE_HEIGHT_PX, FONT_MONO, EXT_TO_DISPLAY, HIGHLIGHT_SIZE_LIMIT } from '../constants'
+import { restoreScrollTop } from '../restoreScroll'
+import { resolveKey, EDIT_PADDING_PX, LINE_HEIGHT_PX, FONT_MONO, EXT_TO_DISPLAY, HIGHLIGHT_SIZE_LIMIT } from '../constants'
+
+const lineStart = (text, line) => {
+  let at = 0
+  for (let i = 0; i < line; i++) {
+    const next = text.indexOf('\n', at)
+    if (next === -1) break
+    at = next + 1
+  }
+  return at
+}
 
 const FileViewer = ({
   selectedFile, content, isEditing, editContent, isDirty, isMd, isDark,
@@ -36,7 +47,11 @@ const FileViewer = ({
   const listRef            = useRef(null)
   const scrollContainerRef = useRef(null)
   const pendingScrollRef   = useRef(null)
-  const lastViewScrollRef  = useRef(null)  // { type:'code', line } | { type:'md', ratio }
+  const lastViewScrollRef  = useRef(null)  // { type:'code', line } | { type:'md', ratio, top }
+  // Caret and scroll of the editor, and which view position they belong to.
+  const editStateRef       = useRef(null)  // { top, start, end, anchor, preview }
+  const mdTabRef           = useRef(mdTab)
+  mdTabRef.current = mdTab
   const ext = selectedFile?.name.split('.').pop()?.toLowerCase() ?? ''
   const langBadge = EXT_TO_DISPLAY[ext] || ext || '—'
 
@@ -69,7 +84,8 @@ const FileViewer = ({
         for (const l of list || []) {
           if (!l.isExternal && l.target === null && l.rawHref) set.add(l.rawHref)
         }
-        setBrokenHrefs(set)
+        // Same links, same object: nothing to redraw.
+        setBrokenHrefs(prev => prev && prev.size === set.size && [...set].every(h => prev.has(h)) ? prev : set)
       }).catch(() => { if (!cancelled) setBrokenHrefs(null) })
     }
     load()
@@ -89,72 +105,123 @@ const FileViewer = ({
   }, [content])
 
   useEffect(() => {
-    setMdTab('edit'); setDiffData(null); setDiffError(''); setDiffSideBySide(false); closeSearch()
-    lastViewScrollRef.current = null
-    pendingScrollRef.current = initialScroll ?? { type: 'top' }
+    const { edit = null, mdTab: tab = 'edit', ...view } = initialScroll ?? {}
+    setMdTab(tab); setDiffData(null); setDiffError(''); setDiffSideBySide(false); closeSearch()
+    lastViewScrollRef.current = view.type && view.type !== 'top' ? view : null
+    editStateRef.current = edit
+    pendingScrollRef.current = view.type ? view : { type: 'top' }
   }, [selectedFile])
+
+  // The parent keeps one record per tab and history entry, so a tab switch comes
+  // back with the same view position, caret and editor scroll.
+  const report = useCallback(() => {
+    onScrollChange?.({
+      ...(lastViewScrollRef.current ?? { type: 'top' }),
+      ...(editStateRef.current && { edit: editStateRef.current }),
+      ...(mdTabRef.current !== 'edit' && { mdTab: mdTabRef.current }),
+    })
+  }, [onScrollChange])
+
+  // Leaving the view (edit, preview, diff) unmounts it: note where to come back to.
+  const showingView = !isEditing && !diffMode
+  useEffect(() => {
+    if (!showingView && !pendingScrollRef.current) pendingScrollRef.current = lastViewScrollRef.current
+  }, [showingView])
 
   useEffect(() => {
     if (!pendingScrollRef.current || !selectedFile || !content) return
-    if (isEditing || diffMode) return
+    if (!showingView) return
     const pending = pendingScrollRef.current
     pendingScrollRef.current = null
     const apply = () => {
       if (isMd) {
         const el = scrollContainerRef.current
         if (!el) return
-        if (pending.type === 'md') {
-          const denom = el.scrollHeight - el.clientHeight
-          el.scrollTop = denom > 0 ? Math.round(pending.ratio * denom) : 0
-        } else {
-          el.scrollTop = 0
-        }
+        if (pending.type !== 'md') el.scrollTop = 0
+        else if (pending.top != null) restoreScrollTop(el, pending.top)
+        else el.scrollTop = Math.round(pending.ratio * Math.max(0, el.scrollHeight - el.clientHeight))
       } else {
         if (!listRef.current) return
         const idx = pending.type === 'code' ? pending.line : 0
         listRef.current.scrollToRow({ index: idx, align: 'start' })
       }
     }
-    // Markdown needs an extra frame — content mounts then scrollHeight resolves.
-    if (isMd) requestAnimationFrame(() => requestAnimationFrame(apply))
-    else requestAnimationFrame(apply)
-  }, [content, selectedFile, isMd, isEditing, diffMode])
+    // An extra frame: content mounts, then its height resolves.
+    requestAnimationFrame(() => requestAnimationFrame(apply))
+  }, [content, selectedFile, isMd, showingView])
 
-  // Order matters: scrollTop MUST be set before focus. focus() triggers the browser's
-  // auto-scroll-to-caret which otherwise clobbers our target. preventScroll is a
-  // second guard against that.
-  useEffect(() => {
-    if (!isEditing) return
+  const showEditPane    = isEditing && (!isMd || mdTab === 'edit')
+  const showPreviewPane = isEditing && isMd && mdTab === 'preview'
+  const viewAnchor = () => {
     const last = lastViewScrollRef.current
+    return !last ? 0 : last.type === 'code' ? last.line : last.top ?? last.ratio
+  }
+
+  // Entering the editor: back to where you were in it if the view hasn't moved
+  // since, otherwise to the part of the document you were reading.
+  // Order matters: focus() scrolls to the caret, so set scrollTop again after it.
+  useEffect(() => {
+    if (!showEditPane) return
     requestAnimationFrame(() => {
       const el = textareaRef.current
       if (!el) return
-      if (last) {
-        if (last.type === 'code') {
-          el.scrollTop = Math.max(0, last.line * LINE_HEIGHT_PX * editZoomRef.current)
-        } else if (last.type === 'md') {
-          const denom = el.scrollHeight - el.clientHeight
-          if (denom > 0) el.scrollTop = Math.max(0, Math.round(last.ratio * denom))
-        }
+      const saved = editStateRef.current
+      const last = lastViewScrollRef.current
+      let top = 0, start = 0, end = 0
+      if (saved && saved.top != null && saved.anchor === viewAnchor()) {
+        ({ top, start, end } = saved)
+      } else if (last?.type === 'code') {
+        const row = el.parentElement.querySelector('[data-testid="line-mirror"]')?.firstChild?.children[last.line]
+        top = row?.offsetTop ? row.offsetTop - EDIT_PADDING_PX : last.line * LINE_HEIGHT_PX * editZoomRef.current
+        start = end = lineStart(el.value, last.line)
+      } else if (last?.type === 'md') {
+        top = Math.max(0, Math.round(last.ratio * (el.scrollHeight - el.clientHeight)))
+        // Approximate the first visible line; wrapped lines make it an estimate.
+        start = end = lineStart(el.value, Math.floor(last.ratio * el.value.split('\n').length))
       }
+      el.setSelectionRange(start, end)
       el.focus({ preventScroll: true })
+      el.scrollTop = top
     })
-  }, [isEditing])
+  }, [showEditPane])
+
+  useEffect(() => {
+    if (!showPreviewPane) return
+    requestAnimationFrame(() => {
+      if (scrollContainerRef.current) restoreScrollTop(scrollContainerRef.current, editStateRef.current?.preview ?? 0)
+    })
+  }, [showPreviewPane])
+
+  const handleEditPosition = useCallback((position) => {
+    editStateRef.current = { ...editStateRef.current, ...position, anchor: viewAnchor() }
+    report()
+  }, [report])
+
+  const changeMdTab = useCallback((next) => {
+    const tab = typeof next === 'function' ? next(mdTabRef.current) : next
+    mdTabRef.current = tab
+    setMdTab(tab)
+    report()
+  }, [report])
 
   const handleMdScroll = useCallback((e) => {
     const el = e.currentTarget
-    const denom = el.scrollHeight - el.clientHeight
-    const ratio = denom > 0 ? Math.max(0, Math.min(1, el.scrollTop / denom)) : 0
-    const data = { type: 'md', ratio }
-    lastViewScrollRef.current = data
-    onScrollChange?.(data)
-  }, [onScrollChange])
+    if (isEditing) {
+      editStateRef.current = { ...editStateRef.current, preview: el.scrollTop }
+    } else {
+      const denom = el.scrollHeight - el.clientHeight
+      const ratio = denom > 0 ? Math.max(0, Math.min(1, el.scrollTop / denom)) : 0
+      lastViewScrollRef.current = { type: 'md', ratio, top: el.scrollTop }
+    }
+    report()
+  }, [isEditing, report])
 
   const handleRowsRendered = useCallback(({ startIndex }) => {
-    const data = { type: 'code', line: startIndex }
-    lastViewScrollRef.current = data
-    onScrollChange?.(data)
-  }, [onScrollChange])
+    // Rows mounting on the way back must not replace the position being restored.
+    if (pendingScrollRef.current) return
+    lastViewScrollRef.current = { type: 'code', line: startIndex }
+    report()
+  }, [report])
 
   // Fetch diff when entering diff mode (or when file re-changes while already in diff).
   useEffect(() => {
@@ -183,11 +250,11 @@ const FileViewer = ({
   useEffect(() => {
     if (!isEditing || !isMd) return
     const handle = (e) => {
-      if ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 'p') { e.preventDefault(); setMdTab(p => p === 'edit' ? 'preview' : 'edit') }
+      if ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 'p') { e.preventDefault(); changeMdTab(p => p === 'edit' ? 'preview' : 'edit') }
     }
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
-  }, [isEditing, isMd])
+  }, [isEditing, isMd, changeMdTab])
 
   const toggleWrap = useCallback(() => setWrapEnabled(w => !w), [])
   const toggleSideBySide = useCallback(() => setDiffSideBySide(p => !p), [])
@@ -195,8 +262,6 @@ const FileViewer = ({
 
   const fileDirPath     = selectedFile?.path?.substring(0, selectedFile?.path?.lastIndexOf('/'))
   const showDiff        = !!selectedFile && diffMode && !isEditing
-  const showEditPane    = isEditing && (!isMd || mdTab === 'edit')
-  const showPreviewPane = isEditing && isMd && mdTab === 'preview'
   const isCodeView      = !!selectedFile && !isMd && !showEditPane && !showPreviewPane && !showDiff
   const canSearch       = !!selectedFile && !showEditPane && !showPreviewPane && !showDiff
   const isFlexLayout    = showEditPane || isCodeView || showDiff
@@ -225,11 +290,18 @@ const FileViewer = ({
     />
   ), [searchMatchSet, currentMatchLine, handleRowsRendered])
 
+  // The app focuses the viewer frame after a tab switch; while editing, pass
+  // that on to the editor so typing carries on at the caret.
+  const handleFocus = (e) => {
+    onFocus?.(e)
+    if (e.target === e.currentTarget && showEditPane) textareaRef.current?.focus({ preventScroll: true })
+  }
+
   return (
-    <div ref={innerRef} tabIndex={0} onFocus={onFocus} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--surface)' }}>
+    <div ref={innerRef} tabIndex={0} onFocus={handleFocus} style={{ display:'flex', flexDirection:'column', height:'100%', outline:'none', background:'var(--surface)' }}>
       <ViewerHeader
         selectedFile={selectedFile} langBadge={langBadge} skipHighlight={skipHighlight}
-        isDirty={isDirty} isEditing={isEditing} isMd={isMd} mdTab={mdTab} onMdTabChange={setMdTab}
+        isDirty={isDirty} isEditing={isEditing} isMd={isMd} mdTab={mdTab} onMdTabChange={changeMdTab}
         externallyChanged={externallyChanged} onReload={onReload}
         diffMode={diffMode} diffSideBySide={diffSideBySide} onToggleSideBySide={toggleSideBySide}
         gitDirty={gitDirty} onEnterDiff={onEnterDiff} onExitDiff={onExitDiff}
@@ -247,22 +319,22 @@ const FileViewer = ({
       )}
 
       {/* Content — code viewer & edit pane fill via flex; markdown flows in scroll container. */}
-      <div ref={scrollContainerRef} data-scroll-container onScroll={isMd && !isEditing ? handleMdScroll : undefined} style={{ flex:1, overflow: isFlexLayout ? 'hidden' : 'auto', padding: isFlexLayout ? '0' : isMd ? '24px 32px' : '0', display: isFlexLayout ? 'flex' : 'block', flexDirection:'column', minHeight:0 }}>
+      <div ref={scrollContainerRef} data-scroll-container onScroll={isMd && !showDiff && !showEditPane ? handleMdScroll : undefined} style={{ flex:1, overflow: isFlexLayout ? 'hidden' : 'auto', padding: isFlexLayout ? '0' : isMd ? '24px 32px' : '0', display: isFlexLayout ? 'flex' : 'block', flexDirection:'column', minHeight:0 }}>
         {selectedFile && (
           loading && !content ? (
             <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--muted)', fontSize:'11px', fontFamily:FONT_MONO, letterSpacing:'0.08em', textTransform:'uppercase' }}>loading…</div>
           ) : showDiff ? (
             diffError ? <div style={{ padding:'24px', color:'var(--error)', fontFamily:FONT_MONO, fontSize:'12px', whiteSpace:'pre-wrap' }}>Diff failed: {diffError}</div>
             : !diffData ? <div style={{ padding:'24px', color:'var(--muted)', fontSize:'12px' }}>Loading diff…</div>
-            : <DiffView diff={diffData} sideBySide={diffSideBySide} />
+            : <DiffView diff={diffData} sideBySide={diffSideBySide} wrapInline={isMd} />
           ) : showEditPane ? (
             <EditPane
               textareaRef={textareaRef} editContent={editContent} isMd={isMd} editZoom={editZoom}
               wrapEnabled={wrapEnabled} resetKey={selectedFile}
-              onEditContentChange={onEditContentChange} onSave={onSave} onExitEdit={onExitEdit} onToggleWrap={toggleWrap}
+              onEditContentChange={onEditContentChange} onSave={onSave} onExitEdit={onExitEdit} onToggleWrap={toggleWrap} onPositionChange={handleEditPosition}
             />
           ) : showPreviewPane ? (
-            <MarkdownView content={editContent} isDark={isDark} fileDirPath={fileDirPath} rootPath={rootPath} onLinkOpen={onLinkOpen} brokenHrefs={brokenHrefs} zoom={mdZoom} onTaskToggle={onEditContentChange} onActivateEdit={() => setMdTab('edit')} />
+            <MarkdownView content={editContent} isDark={isDark} fileDirPath={fileDirPath} rootPath={rootPath} onLinkOpen={onLinkOpen} brokenHrefs={brokenHrefs} zoom={mdZoom} onTaskToggle={onEditContentChange} onActivateEdit={() => changeMdTab('edit')} />
           ) : isMd ? (
             <>
               <MarkdownView content={content} isDark={isDark} fileDirPath={fileDirPath} rootPath={rootPath} onLinkOpen={onLinkOpen} brokenHrefs={brokenHrefs}

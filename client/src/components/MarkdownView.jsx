@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback, Children } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback, useContext, createContext, Component } from 'react'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { oneLight }    from 'react-syntax-highlighter/dist/esm/styles/prism'
@@ -9,6 +9,7 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import * as api from '../api'
 import { FONT_MONO, FONT_SERIF } from '../constants'
+import { rehypeHeadingIds, scrollToAnchor } from '../markdownAnchors'
 
 // Raw HTML in markdown is sanitized (scripts, event handlers, iframes, javascript: URLs
 // are dropped). Heading ids keep their plain form (no `user-content-` prefix) so
@@ -67,20 +68,42 @@ function BrokenImagePlaceholder({ src }) {
   )
 }
 
+const imageCache = new Map()
+const IMAGE_CACHE_LIMIT = 30
+
+function joinPath(dir, rel) {
+  const parts = []
+  for (const part of (rel.startsWith('/') ? rel : dir + '/' + rel).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  return '/' + parts.join('/')
+}
+
+function rememberImage(path, dataUrl) {
+  imageCache.delete(path)
+  imageCache.set(path, dataUrl)
+  if (imageCache.size > IMAGE_CACHE_LIMIT) imageCache.delete(imageCache.keys().next().value)
+}
+
 function MarkdownImage({ src, alt, fileDirPath, forcedBroken }) {
-  const [dataUrl, setDataUrl] = useState(null)
+  const isDirect = !!src && /^(data:|https?:)/.test(src)
+  const path = src && !isDirect ? joinPath(fileDirPath || '', src) : null
+  const [loaded, setLoaded] = useState(() => ({ path, url: imageCache.get(path) ?? null }))
   useEffect(() => {
-    if (!src || forcedBroken) return
-    if (src.startsWith('data:') || src.startsWith('http:') || src.startsWith('https:')) {
-      setDataUrl(src)
-      return
-    }
-    const absPath = src.startsWith('/') ? src : fileDirPath + '/' + src
-    api.readImage(absPath).then(r => setDataUrl(r.dataUrl)).catch(() => setDataUrl(null))
-  }, [src, fileDirPath, forcedBroken])
+    if (!path || forcedBroken) return
+    let cancelled = false
+    const load = () => api.readImage(path)
+      .then(r => { rememberImage(path, r.dataUrl); if (!cancelled) setLoaded({ path, url: r.dataUrl }) })
+      .catch(() => { imageCache.delete(path); if (!cancelled) setLoaded({ path, url: null }) })
+    load()
+    const unlisten = api.onFileChanged?.(payload => { if (payload?.paths?.includes(path)) load() })
+    return () => { cancelled = true; unlisten?.then(fn => fn?.()).catch(() => {}) }
+  }, [path, forcedBroken])
   if (forcedBroken) return <BrokenImagePlaceholder src={src} />
-  if (!dataUrl) return <span style={{ color:'var(--muted)', fontSize:'12px' }}>[image: {alt || src}]</span>
-  return <img src={dataUrl} alt={alt || ''} style={{ maxWidth:'100%', borderRadius:'4px', margin:'8px 0' }} />
+  const url = isDirect ? src : loaded.path === path ? loaded.url : imageCache.get(path)
+  if (!url) return <span style={{ color:'var(--muted)', fontSize:'13px' }}>[image: {alt || src}]</span>
+  return <img src={url} alt={alt || ''} style={{ maxWidth:'100%', borderRadius:'4px', margin:'8px 0' }} />
 }
 
 const EXTERNAL_SCHEMES = ['http://', 'https://', 'mailto:', 'tel:']
@@ -149,102 +172,160 @@ function BrokenLink({ href, children }) {
 }
 
 // Flip the `[ ]` / `[x]` task marker on a 1-based source line. Returns new content, or null.
-function toggleTaskAtLine(content, lineNumber) {
+// The marker may follow a bullet or a number, at any depth of quotes and nested lists.
+const TASK_LINE = /^((?:\s*(?:>|(?:[-*+]|\d{1,9}[.)])\s))*\s*(?:[-*+]|\d{1,9}[.)])\s+)\[([ xX])\]/
+
+export function toggleTaskAtLine(content, lineNumber) {
   const lines = content.split('\n')
   const i = lineNumber - 1
   if (i < 0 || i >= lines.length) return null
-  const m = lines[i].match(/^(\s*[-*+]\s+)\[([ xX])\]/)
+  const m = lines[i].match(TASK_LINE)
   if (!m) return null
   lines[i] = m[1] + '[' + (m[2] === ' ' ? 'x' : ' ') + ']' + lines[i].slice(m[1].length + 3)
   return lines.join('\n')
 }
 
-function makeMarkdownComponents(isDark, fileDirPath, rootPath, onLinkOpen, brokenHrefs, onToggleLine) {
+// Values that change while a document is open travel by context. The component map
+// below must stay stable: a new component type would re-attach the whole document.
+const DocContext = createContext({ brokenHrefs: null, toggle: null })
+const TaskLine = createContext(null)
+
+const LINK_STYLE = { color:'var(--link)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'pointer' }
+
+// Restores the search highlights' original text nodes before React patches the
+// DOM, so it updates the nodes it knows about.
+class BeforeDomUpdate extends Component {
+  getSnapshotBeforeUpdate(prev) {
+    if (prev.deps.some((d, i) => d !== this.props.deps[i])) this.props.run()
+    return null
+  }
+  componentDidUpdate() {}
+  render() { return this.props.children }
+}
+
+function makeMarkdownComponents(isDark, fileDirPath, rootPath, onLinkOpen) {
   const border = '1px solid var(--border)'
   const hl = isDark ? vscDarkPlus : oneLight
-  const isBroken = (href) => !!href && brokenHrefs && brokenHrefs.has(href)
+  const isBroken = (brokenHrefs, href) => !!href && !!brokenHrefs && brokenHrefs.has(href)
+  const heading = (Tag, style) => function Heading({ children, id, className }) {
+    return <Tag id={id} className={className} style={{ color:'var(--text)', lineHeight:1.4, scrollMarginTop:'12px', ...style }}>{children}</Tag>
+  }
+
+  function Link({ href, children, id, name }) {
+    const { brokenHrefs } = useContext(DocContext)
+    if (!href) return <a id={id} name={name}>{children}</a>
+    if (isBroken(brokenHrefs, href)) return <BrokenLink href={href}>{children}</BrokenLink>
+    const c = classifyHref(href)
+    if (c.kind === 'external') return <ExternalLink url={c.url}>{children}</ExternalLink>
+    if (c.kind === 'internal') return <InternalLink href={c.rel} fileDirPath={fileDirPath} rootPath={rootPath} onLinkOpen={onLinkOpen}>{children}</InternalLink>
+    if (c.kind === 'anchor') {
+      return <a id={id} href={href} style={LINK_STYLE}
+        onClick={e => { e.preventDefault(); scrollToAnchor(e.currentTarget.closest('.md-body'), href) }}>{children}</a>
+    }
+    // invalid — plain text styling, non-navigating
+    return <a href={href} onClick={e => e.preventDefault()} style={{ color:'var(--muted)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'default' }}>{children}</a>
+  }
+
+  function ListItem({ children, node, id, className }) {
+    const isTask = String(className ?? '').includes('task-list-item')
+    return (
+      <TaskLine.Provider value={isTask ? node?.position?.start?.line ?? null : null}>
+        <li id={id} className={className} style={{ marginBottom:'6px', color:'var(--text)', lineHeight:'1.75', ...(isTask && { listStyle:'none', marginLeft:'-20px' }) }}>{children}</li>
+      </TaskLine.Provider>
+    )
+  }
+
+  // GFM task checkboxes (inside a <p> in loose lists) are click-toggleable.
+  function Checkbox({ type, checked, disabled }) {
+    const line = useContext(TaskLine)
+    const { toggle } = useContext(DocContext)
+    if (type !== 'checkbox') return <input type={type} disabled={disabled} />
+    const live = !!line && !!toggle
+    return <input type="checkbox" checked={!!checked} disabled={!live} onChange={() => live && toggle(line)}
+      style={{ marginRight:'8px', cursor: live ? 'pointer' : 'default', accentColor:'var(--accent)', verticalAlign:'middle' }} />
+  }
+
+  function Image({ src, alt }) {
+    const { brokenHrefs } = useContext(DocContext)
+    return <MarkdownImage src={src} alt={alt} fileDirPath={fileDirPath} forcedBroken={isBroken(brokenHrefs, src)} />
+  }
+
   return {
-    h1: ({children}) => <h1 style={{ fontFamily:FONT_SERIF, fontStyle:'italic', fontSize:'26px', fontWeight:400, color:'var(--text)', borderBottom:border, paddingBottom:'8px', marginBottom:'16px', marginTop:'32px' }}>{children}</h1>,
-    h2: ({children}) => <h2 style={{ fontSize:'16px', fontWeight:600, color:'var(--text)', borderBottom:border, paddingBottom:'4px', marginTop:'32px', marginBottom:'8px' }}>{children}</h2>,
-    h3: ({children}) => <h3 style={{ fontSize:'14px', fontWeight:600, color:'var(--text)', marginTop:'16px', marginBottom:'6px' }}>{children}</h3>,
+    h1: heading('h1', { fontFamily:FONT_SERIF, fontStyle:'italic', fontSize:'28px', fontWeight:400, borderBottom:border, paddingBottom:'8px', marginBottom:'16px', marginTop:'32px' }),
+    h2: heading('h2', { fontSize:'19px', fontWeight:600, borderBottom:border, paddingBottom:'4px', marginTop:'32px', marginBottom:'8px' }),
+    h3: heading('h3', { fontSize:'17px', fontWeight:600, marginTop:'24px', marginBottom:'8px' }),
+    h4: heading('h4', { fontSize:'15px', fontWeight:600, marginTop:'20px', marginBottom:'6px' }),
+    h5: heading('h5', { fontSize:'14px', fontWeight:600, marginTop:'16px', marginBottom:'6px' }),
+    h6: heading('h6', { fontSize:'13px', fontWeight:600, color:'var(--muted)', marginTop:'16px', marginBottom:'6px' }),
     p: ({children}) => <p style={{ marginBottom:'8px', color:'var(--text)', lineHeight:'1.75' }}>{children}</p>,
     code: ({children, className, node}) => {
       const isBlock = node?.position?.start?.line !== node?.position?.end?.line || !!className
+      const language = className?.replace('language-','') || 'text'
       return isBlock
-        ? <SyntaxHighlighter language={className?.replace('language-','') || 'text'} style={hl} customStyle={{ borderRadius:'6px', fontSize:'12px', marginBottom:'12px', border, fontFamily:FONT_MONO }}>{String(children).replace(/\n$/,'')}</SyntaxHighlighter>
-        : <code style={{ background:'var(--surface-2)', padding:'1px 5px', borderRadius:'3px', color:'var(--accent)', fontSize:'11.5px', fontFamily:FONT_MONO, letterSpacing:'0.01em' }}>{children}</code>
+        ? <SyntaxHighlighter language={language} style={hl}
+            customStyle={{ borderRadius:'6px', fontSize:'13px', marginBottom:'12px', border, background:'var(--code-bg)', fontFamily:FONT_MONO }}
+            codeTagProps={{ className:`language-${language}`, style:{ ...hl['code[class*="language-"]'], background:'transparent', fontFamily:FONT_MONO } }}>{String(children).replace(/\n$/,'')}</SyntaxHighlighter>
+        : <code style={{ background:'var(--surface-2)', padding:'1px 5px', borderRadius:'3px', color:'var(--accent)', fontSize:'0.85em', fontFamily:FONT_MONO, letterSpacing:'0.01em' }}>{children}</code>
     },
-    a: ({href, children}) => {
-      if (isBroken(href)) return <BrokenLink href={href}>{children}</BrokenLink>
-      const c = classifyHref(href)
-      if (c.kind === 'external') return <ExternalLink url={c.url}>{children}</ExternalLink>
-      if (c.kind === 'internal') return <InternalLink href={c.rel} fileDirPath={fileDirPath} rootPath={rootPath} onLinkOpen={onLinkOpen}>{children}</InternalLink>
-      // anchor or invalid — render as plain text styling, non-navigating
-      return <a href={href} onClick={e => e.preventDefault()} style={{ color:'var(--muted)', textDecoration:'underline', textUnderlineOffset:'2px', cursor:'default' }}>{children}</a>
-    },
+    a: Link,
     ul: ({children}) => <ul style={{ paddingLeft:'20px', marginBottom:'12px', marginTop:'6px' }}>{children}</ul>,
     ol: ({children}) => <ol style={{ paddingLeft:'20px', marginBottom:'12px', marginTop:'6px' }}>{children}</ol>,
-    li: ({children, node}) => {
-      // GFM task-list items carry a checkbox <input> child — make it click-toggleable.
-      const arr = Children.toArray(children)
-      const box = arr.find(c => c?.type === 'input' && c?.props?.type === 'checkbox')
-      if (box && onToggleLine) {
-        const line = node?.position?.start?.line
-        const label = arr.filter(c => c !== box)
-        return (
-          <li style={{ listStyle:'none', marginLeft:'-20px', marginBottom:'6px', color:'var(--text)', lineHeight:'1.7' }}>
-            <input type="checkbox" checked={!!box.props.checked} disabled={!line}
-              onChange={() => line && onToggleLine(line)}
-              style={{ marginRight:'8px', cursor: line ? 'pointer' : 'default', accentColor:'var(--accent)', verticalAlign:'middle' }} />
-            {label}
-          </li>
-        )
-      }
-      return <li style={{ marginBottom:'6px', color:'var(--text)', lineHeight:'1.7' }}>{children}</li>
-    },
+    li: ListItem,
+    input: Checkbox,
     blockquote: ({children}) => <blockquote style={{ borderLeft:'3px solid var(--accent)', paddingLeft:'16px', margin:'0 0 8px 0', color:'var(--muted)' }}>{children}</blockquote>,
     hr: () => <hr style={{ border:'none', borderTop:'1px solid var(--border)', margin:'24px 0' }} />,
     strong: ({children}) => <strong style={{ fontWeight:600 }}>{children}</strong>,
-    table: ({children}) => <table style={{ borderCollapse:'collapse', width:'100%', marginBottom:'16px', fontSize:'13px' }}>{children}</table>,
+    // A wide table scrolls by itself; `break-word` keeps cells from collapsing to one letter.
+    table: ({children}) => <div className="md-table" style={{ overflowX:'auto', marginBottom:'16px' }}><table style={{ borderCollapse:'collapse', width:'100%', fontSize:'14px', overflowWrap:'break-word' }}>{children}</table></div>,
     thead: ({children}) => <thead style={{ borderBottom:'2px solid var(--border)' }}>{children}</thead>,
-    th: ({children}) => <th style={{ padding:'5px 8px', textAlign:'left', fontWeight:600 }}>{children}</th>,
-    td: ({children}) => <td style={{ padding:'5px 8px', borderBottom:'1px solid var(--border)' }}>{children}</td>,
+    th: ({children, style}) => <th style={{ padding:'5px 8px', textAlign:'left', fontWeight:600, ...style }}>{children}</th>,
+    td: ({children, style}) => <td style={{ padding:'5px 8px', borderBottom:'1px solid var(--border)', ...style }}>{children}</td>,
     tr: ({children}) => <tr>{children}</tr>,
-    img: ({src, alt}) => <MarkdownImage src={src} alt={alt} fileDirPath={fileDirPath} forcedBroken={isBroken(src)} />,
+    img: Image,
   }
 }
 
 export default function MarkdownView({ content, isDark, fileDirPath, rootPath, onLinkOpen, brokenHrefs, searchQuery = '', currentMatchIdx = 0, onMatchesFound, zoom = 1, onTaskToggle, onActivateEdit }) {
+  const latestRef = useRef(null)
+  latestRef.current = { content, onTaskToggle }
   const handleToggleLine = useCallback((line) => {
-    if (!onTaskToggle) return
-    const next = toggleTaskAtLine(content, line)
-    if (next != null && next !== content) onTaskToggle(next)
-  }, [content, onTaskToggle])
+    const { content: current, onTaskToggle: save } = latestRef.current
+    const next = toggleTaskAtLine(current, line)
+    if (next != null && next !== current) save?.(next)
+  }, [])
   const handleDoubleClick = useCallback((e) => {
     if (!onActivateEdit) return
     if (e.target.closest('input, a')) return
     if (window.getSelection()?.toString().length > 0) return
     onActivateEdit()
   }, [onActivateEdit])
-  const components = useMemo(() => makeMarkdownComponents(isDark, fileDirPath, rootPath, onLinkOpen, brokenHrefs, onTaskToggle ? handleToggleLine : null), [isDark, fileDirPath, rootPath, onLinkOpen, brokenHrefs, onTaskToggle, handleToggleLine])
+  const components = useMemo(() => makeMarkdownComponents(isDark, fileDirPath, rootPath, onLinkOpen), [isDark, fileDirPath, rootPath, onLinkOpen])
+  const canToggle = !!onTaskToggle
+  const context = useMemo(() => ({ brokenHrefs, toggle: canToggle ? handleToggleLine : null }), [brokenHrefs, canToggle, handleToggleLine])
   const processedContent = useMemo(() => preprocessKoreanBold(content), [content])
   const containerRef = useRef(null)
   const currentMarkRef = useRef(null)
+  const marksRef = useRef([])
+  const scrolledForRef = useRef('')
+
+  // Each search mark stands in for a text node React owns; put those nodes back.
+  const restoreMarks = useCallback(() => {
+    for (const { original, nodes } of marksRef.current.reverse()) {
+      const parent = nodes[0].parentNode
+      if (!parent) continue
+      parent.insertBefore(original, nodes[0])
+      nodes.forEach(n => { if (n.parentNode === parent) parent.removeChild(n) })
+    }
+    marksRef.current = []
+  }, [])
 
   // ReactMarkdown renders synchronously, so the DOM is ready once this effect runs.
-  // Mark highlight color lives in CSS vars (index.html), so isDark intentionally not a dep.
+  // Mark highlight color lives in CSS vars (index.html).
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    const prevParents = new Set()
-    container.querySelectorAll('mark[data-md-match]').forEach(m => {
-      const parent = m.parentNode
-      if (!parent) return
-      parent.replaceChild(document.createTextNode(m.textContent), m)
-      prevParents.add(parent)
-    })
-    prevParents.forEach(p => p.normalize())
+    restoreMarks()
     currentMarkRef.current = null
 
     if (!searchQuery) {
@@ -278,13 +359,15 @@ export default function MarkdownView({ content, isDark, fileDirPath, rootPath, o
         i = pos + qlen
       }
       if (i < text.length) frag.appendChild(document.createTextNode(text.slice(i)))
-      node.parentNode?.replaceChild(frag, node)
+      if (!node.parentNode) continue
+      marksRef.current.push({ original: node, nodes: [...frag.childNodes] })
+      node.parentNode.replaceChild(frag, node)
     }
 
     onMatchesFound?.(count)
   // onMatchesFound is a stable useState setter by contract; excluded from deps intentionally
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery, content])
+  }, [searchQuery, content, isDark, brokenHrefs])
 
   useEffect(() => {
     const container = containerRef.current
@@ -296,14 +379,23 @@ export default function MarkdownView({ content, isDark, fileDirPath, rootPath, o
     if (prev && prev !== next) prev.removeAttribute('data-current')
     if (next) {
       next.setAttribute('data-current', 'true')
-      next.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      // A re-render of the same search must not move the reader.
+      const key = `${searchQuery}\n${currentMatchIdx}`
+      if (scrolledForRef.current !== key) next.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      scrolledForRef.current = key
     }
     currentMarkRef.current = next || null
-  }, [currentMatchIdx, searchQuery, content])
+  }, [currentMatchIdx, searchQuery, content, isDark, brokenHrefs])
+
+  useEffect(() => { if (!searchQuery) scrolledForRef.current = '' }, [searchQuery])
 
   return (
-    <div ref={containerRef} onDoubleClick={onActivateEdit ? handleDoubleClick : undefined} style={{ color:'var(--text)', lineHeight:'1.75', fontSize:'14px', maxWidth:'72ch', zoom }}>
-      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks]} rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]} components={components}>{processedContent}</ReactMarkdown>
+    <div ref={containerRef} className="md-body" onDoubleClick={onActivateEdit ? handleDoubleClick : undefined} style={{ color:'var(--text)', lineHeight:'1.75', fontSize:'15px', maxWidth:'72ch', wordBreak:'keep-all', overflowWrap:'anywhere', zoom }}>
+      <BeforeDomUpdate deps={[content, isDark, brokenHrefs]} run={restoreMarks}>
+        <DocContext.Provider value={context}>
+          <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks]} rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA], rehypeHeadingIds]} components={components}>{processedContent}</ReactMarkdown>
+        </DocContext.Provider>
+      </BeforeDomUpdate>
     </div>
   )
 }

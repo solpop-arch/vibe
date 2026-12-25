@@ -29,7 +29,7 @@ function ProjectDropdown({ projects, currentPath, onSelect }) {
       </button>
       {open && (
         <div ref={menuRef}
-          style={{ position:'absolute', bottom:'calc(100% + 6px)', right:0, background:'var(--bg)', border:'1px solid var(--border)', borderRadius:'6px', padding:'4px 0', minWidth:'200px', boxShadow:'0 6px 20px rgba(26,22,18,0.15)', zIndex:100 }}>
+          style={{ position:'absolute', bottom:'calc(100% + 6px)', right:0, background:'var(--bg)', border:'1px solid var(--border)', borderRadius:'6px', padding:'4px 0', minWidth:'200px', boxShadow:'0 6px 20px var(--shadow)', zIndex:100 }}>
           {projects.map((p, i) => {
             const active = p.path === currentPath
             return (
@@ -130,7 +130,7 @@ function NoRootScreen({ projects, onOpen, onPick, onProjectsChange }) {
         <div style={{ marginTop:'24px', width:'320px' }}>
           <div style={{ fontSize:'10px', textTransform:'uppercase', letterSpacing:'0.08em', color:'var(--muted)', marginBottom:'8px', display:'flex', justifyContent:'space-between' }}>
             <span>Recent Projects</span>
-            <span style={{ fontSize:'9px', color:'var(--border)', textTransform:'none', letterSpacing:0, fontStyle:'italic', fontFamily:FONT_SERIF }}>drag to reorder</span>
+            <span style={{ fontSize:'9px', color:'var(--muted)', textTransform:'none', letterSpacing:0, fontStyle:'italic', fontFamily:FONT_SERIF }}>drag to reorder</span>
           </div>
           <div ref={listRef}>
           {projects.map((p, i) => {
@@ -150,7 +150,7 @@ function NoRootScreen({ projects, onOpen, onPick, onProjectsChange }) {
                          borderTop:    showAbove ? '2px solid var(--accent)' : '2px solid transparent',
                          borderBottom: showBelow ? '2px solid var(--accent)' : '2px solid transparent',
                          transition:'background 75ms, opacity 75ms', userSelect:'none', WebkitUserSelect:'none' }}>
-                <span style={{ fontSize:'10px', color:'var(--border)', fontFamily:FONT_MONO, cursor:'grab', userSelect:'none' }}>⋮⋮</span>
+                <span style={{ fontSize:'10px', color:'var(--muted)', fontFamily:FONT_MONO, cursor:'grab', userSelect:'none' }}>⋮⋮</span>
                 <kbd style={{ fontFamily:FONT_MONO, fontSize:'10px', color:'var(--muted)', minWidth:'16px' }}>⌘{i+1}</kbd>
                 <span style={{ fontFamily:FONT_SERIF, fontStyle:'italic', fontSize:'14px', color:'var(--text)' }}>{p.name}</span>
                 <span style={{ fontSize:'10px', color:'var(--muted)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', flex:1, textAlign:'right' }}>{p.path.replace(/^\/Users\/[^/]+/, '~')}</span>
@@ -164,20 +164,20 @@ function NoRootScreen({ projects, onOpen, onPick, onProjectsChange }) {
           </div>
         </div>
       )}
-      <p style={{ color:'var(--border)', fontSize:'12px', marginTop:'12px' }}>또는 CLI에서: <code style={{ color:'var(--muted)', fontFamily:FONT_MONO }}>vibe /path/to/project</code></p>
+      <p style={{ color:'var(--muted)', fontSize:'12px', marginTop:'12px' }}>또는 CLI에서: <code style={{ color:'var(--muted)', fontFamily:FONT_MONO }}>vibe /path/to/project</code></p>
 
       {confirmDelete && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(26,22,18,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}
+        <div style={{ position:'fixed', inset:0, background:'var(--scrim)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}
           onClick={() => setConfirmDelete(null)}>
           <div onClick={e => e.stopPropagation()}
-            style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px rgba(26,22,18,0.12)' }}>
+            style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'8px', padding:'24px 32px', textAlign:'center', minWidth:'280px', boxShadow:'0 8px 32px var(--shadow)' }}>
             <p style={{ margin:'0 0 6px', color:'var(--text)', fontSize:'14px' }}>
               <span style={{ fontFamily:FONT_SERIF, fontStyle:'italic' }}>{basenameOf(confirmDelete)}</span>
             </p>
             <p style={{ margin:'0 0 20px', color:'var(--muted)', fontSize:'12px' }}>최근 프로젝트에서 제거할까요?</p>
             <div style={{ display:'flex', gap:'8px', justifyContent:'center' }}>
               <button onClick={doDelete}
-                style={{ background:'var(--error)', border:'none', color:'#fff', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>제거</button>
+                style={{ background:'var(--error)', border:'none', color:'var(--on-error)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>제거</button>
               <button onClick={() => setConfirmDelete(null)}
                 style={{ background:'transparent', border:'1px solid var(--border)', color:'var(--muted)', cursor:'pointer', padding:'6px 16px', borderRadius:'4px', fontSize:'13px', fontFamily:FONT_UI }}>취소</button>
             </div>
