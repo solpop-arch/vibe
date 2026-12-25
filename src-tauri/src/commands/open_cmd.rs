@@ -18,14 +18,19 @@ pub fn receive(app: &tauri::AppHandle, paths: impl IntoIterator<Item = std::path
 }
 
 /// Hand the queued request to the frontend, which switches projects and opens
-/// tabs (after asking about unsaved edits).
+/// tabs (after asking about unsaved edits). `again` plans the paths of an
+/// earlier request anew, for a plan made before the project changed.
 #[tauri::command]
 pub fn take_open_request(
     registered: Vec<String>,
+    again: Option<Vec<String>>,
     queue: State<OpenQueue>,
     state: State<AppState>,
 ) -> Option<OpenPlan> {
-    let paths = queue.take();
+    let paths = match again {
+        Some(paths) => paths.into_iter().map(Into::into).collect(),
+        None => queue.take(),
+    };
     if paths.is_empty() {
         return None;
     }

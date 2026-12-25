@@ -13,7 +13,8 @@ export const readFile = (path) =>
 export const readImage = (path) =>
   invoke('read_image', { path })
 
-// `create` also writes a file that is gone, if its folder is still there.
+// `create` writes a file that is gone, if its folder is still there, and fails
+// if something is there.
 export const writeFile = (path, content, create = false) =>
   invoke('write_file', { path, content, create })
 
@@ -59,8 +60,9 @@ export const getGraphData = () =>
 export const openExternal = (url) =>
   invoke('open_external', { url })
 
-export const takeOpenRequest = (registered) =>
-  invoke('take_open_request', { registered })
+// `again` plans those paths anew instead of taking what is queued.
+export const takeOpenRequest = (registered, again = null) =>
+  invoke('take_open_request', { registered, again })
 
 export const onOpenRequested = (callback) =>
   listen('open-requested', () => callback())

@@ -140,3 +140,18 @@ describe('P6 task checkboxes', () => {
     expect(onTaskToggle).toHaveBeenCalledWith('- [x] a\n\n바깥에서 추가', 1)
   })
 })
+
+describe('links with dot segments', () => {
+  it.each([
+    ['./b.md', '/r/docs/b.md'],
+    ['../b.md', '/r/b.md'],
+    ['a/./../c//b.md', '/r/docs/c/b.md'],
+    ['/docs/../b.md', '/r/b.md'],
+    ['../../../out.md', '/out.md'],
+  ])('%s is %s', (href, path) => {
+    const open = vi.fn()
+    const { getByText } = render(view(`[go](${href})`, { fileDirPath: '/r/docs', onLinkOpen: open }))
+    fireEvent.click(getByText('go'))
+    expect(open.mock.calls[0][0].path).toBe(path)
+  })
+})

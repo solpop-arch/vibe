@@ -883,3 +883,255 @@ describe('R12 a request that arrives while one is being handled', () => {
     expect(screen.queryByText('tab b.md')).not.toBeNull()
   })
 })
+
+describe('R13 line endings', () => {
+  const crlf = () => disk.set(A, 'one\r\ntwo\r\n')
+
+  it('shows a CRLF file as LF and saves it back as CRLF', async () => {
+    crlf()
+    await start()
+    expect(text('content')).toBe('one\ntwo\n')
+    await editAndType('one\nmine\ntwo\n')
+    await click('do-save')
+    expect(disk.get(A)).toBe('one\r\nmine\r\ntwo\r\n')
+    expect(api.setUnsaved).toHaveBeenLastCalledWith(false)
+    await emit(A)
+    expect(text('pulse')).not.toContain(A)
+    expect(text('flag')).toBe('false')
+  })
+
+  it('does not call a CRLF file unsaved for opening its editor', async () => {
+    crlf()
+    await start()
+    await click('edit')
+    expect(api.setUnsaved).not.toHaveBeenCalledWith(true)
+    await click('x a.md')
+    expect(dialog()).toBeNull()
+  })
+
+  it('ticks a box in a CRLF file and changes nothing else', async () => {
+    disk.set(A, '- [ ] a\r\n- [ ] b\r\n')
+    await start()
+    await click('tick-2')
+    expect(asked()).toBeNull()
+    expect(disk.get(A)).toBe('- [ ] a\r\n- [x] b\r\n')
+  })
+
+  it('creates a deleted CRLF file again with its endings', async () => {
+    crlf()
+    await start()
+    await editAndType('one\nmine\n')
+    api.readFile.mockImplementation(async (p) => {
+      if (!disk.has(p)) throw 'File not found'
+      return { content: disk.get(p) }
+    })
+    disk.delete(A)
+    await emit(A)
+    await click('do-save')
+    await clickButton('Create')
+    expect(disk.get(A)).toBe('one\r\nmine\r\n')
+  })
+
+  it('keeps the new endings when only they changed outside', async () => {
+    crlf()
+    await start()
+    await editAndType('one\nmine\n')
+    disk.set(A, 'one\ntwo\n')
+    await click('do-save')
+    expect(asked()).toBeNull()
+    expect(disk.get(A)).toBe('one\nmine\n')
+  })
+})
+
+describe('R14 the disk moves while a question is up', () => {
+  const vanish = () => {
+    api.readFile.mockImplementation(async (p) => {
+      if (!disk.has(p)) throw 'File not found'
+      return { content: disk.get(p) }
+    })
+    disk.delete(A)
+  }
+
+  it('asks again instead of creating over a file that came back', async () => {
+    await start()
+    await editAndType('mine')
+    vanish()
+    await click('do-save')
+    disk.set(A, 'restored')
+    await clickButton('Create')
+    expect(api.writeFile).not.toHaveBeenCalled()
+    await clickButton('Cancel')
+    expect(disk.get(A)).toBe('restored')
+    expect(text('content')).toBe('mine')
+  })
+
+  it('asks before overwriting when the write finds the file already there', async () => {
+    await start()
+    await editAndType('mine')
+    vanish()
+    api.writeFile.mockImplementationOnce(async () => {
+      disk.set(A, 'restored')
+      throw 'A file or folder with that name already exists'
+    })
+    await click('do-save')
+    await clickButton('Create')
+    expect(disk.get(A)).toBe('restored')
+    await clickButton('Overwrite')
+    expect(disk.get(A)).toBe('mine')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('asks again when the file changed after the overwrite question', async () => {
+    await start()
+    await editAndType('mine')
+    disk.set(A, 'theirs 1')
+    await click('do-save')
+    disk.set(A, 'theirs 2')
+    await clickButton('Overwrite')
+    expect(disk.get(A)).toBe('theirs 2')
+    await clickButton('Overwrite')
+    expect(disk.get(A)).toBe('mine')
+  })
+
+  it('does the same for a ticked box', async () => {
+    disk.set(A, '- [ ] a')
+    await start()
+    disk.set(A, 'theirs 1')
+    await click('tick-1')
+    disk.set(A, 'theirs 2')
+    await clickButton('Overwrite')
+    expect(disk.get(A)).toBe('theirs 2')
+    await clickButton('Cancel')
+    expect(disk.get(A)).toBe('theirs 2')
+  })
+})
+
+describe('R15 reloading the webview', () => {
+  const unload = () => {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+
+  it('is held while a tab has unsaved text, and only then', async () => {
+    await start()
+    expect(unload()).toBe(false)
+    await editAndType()
+    expect(unload()).toBe(true)
+    await click('do-save')
+    expect(unload()).toBe(false)
+  })
+
+  it('cannot be asked for with a key, in a dialog either', async () => {
+    await start()
+    const held = (key, opts) => !fireEvent.keyDown(document.activeElement || window, { key, ...opts })
+    const keys = [['F5'], ['F5', { ctrlKey: true }], ['r', { ctrlKey: true }], ['R', { metaKey: true, shiftKey: true }]]
+    for (const k of keys) expect(held(...k)).toBe(true)
+    await editAndType()
+    await click('x a.md')
+    for (const k of keys) expect(held(...k)).toBe(true)
+  })
+})
+
+describe('R16 typing while the next project is being opened', () => {
+  const C = '/other/c.md'
+  const openOther = async () => {
+    disk.set(C, 'text c')
+    queue.push({ project: '/other', files: [file(C)], failed: [] })
+    await act(async () => { notify() })
+    await tick()
+  }
+
+  beforeEach(() => localStorage.clear())
+
+  it('asks about it, keeps the old project on Cancel', async () => {
+    await start()
+    await click('edit')
+    const root = hold(api.setRoot)
+    await openOther()
+    typed = 'late'
+    await click('type')
+    await root.release()
+    await tick()
+    expect(dialog()).not.toBeNull()
+    expect(api.setRoot).toHaveBeenLastCalledWith('/cur')
+    await clickButton('Cancel')
+    expect(text('shown')).toBe(A)
+    expect(text('content')).toBe('late')
+  })
+
+  it('switches and opens the files after the answer', async () => {
+    await start()
+    await click('edit')
+    const root = hold(api.setRoot)
+    await openOther()
+    typed = 'late'
+    await click('type')
+    await root.release()
+    await tick()
+    await clickButton('Save')
+    await tick()
+    expect(disk.get(A)).toBe('late')
+    expect(api.setRoot).toHaveBeenLastCalledWith('/other')
+    expect(text('shown')).toBe(C)
+  })
+
+  it('asks again about text typed after Discard', async () => {
+    await start()
+    await editAndType('first')
+    const root = hold(api.setRoot)
+    await openOther()
+    await clickButton('Discard')
+    typed = 'second'
+    await click('type')
+    await root.release()
+    await tick()
+    expect(dialog()).not.toBeNull()
+    expect(text('content')).toBe('second')
+  })
+})
+
+describe('R17 an open plan made for another project', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('vibe-projects', JSON.stringify([{ path: '/cur' }, { path: '/other' }]))
+  })
+  const stale = { project: null, files: [file(B)], failed: [] }
+  const fresh = { project: '/cur', files: [file(B)], failed: [] }
+  const pending = () => {
+    let answer
+    api.takeOpenRequest.mockImplementation(async (_registered, again) => {
+      if (again) return fresh
+      return new Promise(r => { answer = r; api.takeOpenRequest.mockImplementation(async (_r, a) => a ? fresh : null) })
+    })
+    return () => act(async () => { answer(stale) })
+  }
+  const toOther = async () => { fireEvent.keyDown(document.activeElement || window, { key: '2', metaKey: true }); await tick() }
+  const replanned = () => {
+    expect(api.takeOpenRequest).toHaveBeenCalledWith(expect.anything(), [B])
+    expect(api.setRoot).toHaveBeenLastCalledWith('/cur')
+    expect(text('shown')).toBe(B)
+  }
+
+  it('is made again when it was held over a project switch', async () => {
+    await start()
+    await editAndType()
+    const answer = pending()
+    await act(async () => { notify() })
+    await toOther()
+    await answer()
+    await clickButton('Discard')
+    await tick()
+    replanned()
+  })
+
+  it('is made again when the project changed while it was being fetched', async () => {
+    await start()
+    const answer = pending()
+    await act(async () => { notify() })
+    await toOther()
+    await answer()
+    await tick()
+    replanned()
+  })
+})

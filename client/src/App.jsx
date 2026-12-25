@@ -31,6 +31,7 @@ import {
   toggleTaskAtLine, isUnder, renameInTabs,
 } from './tabState'
 import { createPathQueue } from './diskQueue'
+import { toLF, withEol } from './eol'
 
 // ── Sidebar resize ────────────────────────────────────────────────────────────
 const SIDEBAR_DEFAULT_WIDTH = 220
@@ -54,6 +55,10 @@ const OWN_CHANGE_MS = 2000
 const missingText = (path, missing) => missing === 'folder'
   ? `${path} was deleted or moved and its folder is gone. Your edits are still here; copy them somewhere else.`
   : `${path} was deleted or moved. Save to create it again.`
+
+const isReloadKey = (e) => e.key === 'F5' || ((e.metaKey || e.ctrlKey) && resolveKey(e.key) === 'r')
+// Whether two reads of a path found the same thing.
+const sameDisk = (a, b) => a.content === b.content && a.error === b.error
 
 const folderErrorText = (path) => `Couldn't open ${basenameOf(path) || path}: folder not found`
 
@@ -87,9 +92,11 @@ function App() {
   const diskRef            = useRef(null)
   if (!diskRef.current) diskRef.current = createPathQueue()
   const writesRef          = useRef(new Set())   // in-flight disk writes to finish before setRoot
+  const switchSeqRef       = useRef(0)           // the latest project switch asked for
+  const switchDoneRef      = useRef(null)        // settles with that switch
   const tabsOwnerRef       = useRef(null)        // rootPath whose tabs are live and ready to persist
   const explorerFocusedRef = useRef(false)
-  const seenRef            = useRef(new Map())   // path → content last read or written
+  const seenRef            = useRef(new Map())   // path → file text last read or written, endings and all
   const savedPathsRef      = useRef(new Set())   // files whose latest change is ours
 
   const [rootReady, setRootReady]               = useState(false)
@@ -267,8 +274,9 @@ function App() {
     return promise
   }
 
+  // `content` is what tabs hold (LF), `raw` the file as it is.
   const readDisk = useCallback((path) => api.readFile(path).then(
-    d => ({ content: d.content || '' }),
+    d => ({ content: toLF(d.content || ''), raw: d.content || '' }),
     err => {
       const text = String(err?.message ?? err)
       const missing = text === 'File not found' ? 'file' : text === 'Folder not found' ? 'folder' : undefined
@@ -281,7 +289,7 @@ function App() {
     return diskRef.current.run(path, async () => {
       const disk = await readDisk(path)
       if (project !== projectRef.current) return
-      if (disk.error == null) seenRef.current.set(path, disk.content)
+      if (disk.error == null) seenRef.current.set(path, disk.raw)
       patchTab(id, path, t => apply(t, disk))
     })
   }, [readDisk, patchTab])
@@ -419,10 +427,17 @@ function App() {
     }, 10)
   }, [])
 
-  const writeDisk = async (path, text, create = false) => {
-    try { await api.writeFile(path, text, create) }
-    catch (e) { notify(`Couldn't save ${path} (${e}). Your edits are still here.`); return false }
-    seenRef.current.set(path, text)
+  // Writes `text` with the line endings of `disk`, the file as just read.
+  // Resolves 'exists' when a file to be created turned out to be there.
+  const writeDisk = async (path, text, disk, create = false) => {
+    const raw = withEol(text, disk.raw ?? seenRef.current.get(path))
+    try { await api.writeFile(path, raw, create) }
+    catch (e) {
+      if (create && String(e?.message ?? e) === 'A file or folder with that name already exists') return 'exists'
+      notify(`Couldn't save ${path} (${e}). Your edits are still here.`)
+      return false
+    }
+    seenRef.current.set(path, raw)
     savedPathsRef.current.add(path)
     return true
   }
@@ -440,25 +455,33 @@ function App() {
       // or its edits may have been discarded.
       const editing = () => { const t = findTab(id); return t && t.file.path === path && t.isEditing ? t : null }
       if (!editing()) return true
-      const disk = await readDisk(path)
-      const tab = editing()
-      if (!tab || !(isTabDirty(tab) || disk.missing)) return true
-      const keep = () => { patchTab(id, path, t => fromDisk(t, disk)); return false }
-      if (disk.missing === 'folder') { notify(missingText(path, 'folder')); return keep() }
-      if (disk.missing) {
-        if (!await ask(`${tab.file.name} no longer exists. Create it again?`, 'Create')) return keep()
-      } else {
-        const conflict = saveConflict(tab, disk, tab.editContent)
-        if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
-          if (conflict === 'changed') patchTab(id, path, t => ({ ...t, externallyChanged: true }))
-          return false
+      let disk = await readDisk(path)
+      // The disk can move while a question is up: an answer holds only for what
+      // was there when it was asked, so read again and ask again if it differs.
+      for (;;) {
+        const tab = editing()
+        if (!tab || !(isTabDirty(tab) || disk.missing)) return true
+        const keep = () => { patchTab(id, path, t => fromDisk(t, disk)); return false }
+        if (disk.missing === 'folder') { notify(missingText(path, 'folder')); return keep() }
+        const conflict = !disk.missing && saveConflict(tab, disk, tab.editContent)
+        if (disk.missing || conflict) {
+          if (disk.missing) {
+            if (!await ask(`${tab.file.name} no longer exists. Create it again?`, 'Create')) return keep()
+          } else if (!await confirmOverwrite(tab.file.name, conflict)) {
+            if (conflict === 'changed') patchTab(id, path, t => ({ ...t, externallyChanged: true }))
+            return false
+          }
+          const now = await readDisk(path)
+          if (!sameDisk(disk, now)) { disk = now; continue }
         }
+        const text = editing()?.editContent
+        if (text == null) return true
+        const written = await writeDisk(path, text, disk, !!disk.missing)
+        if (written === 'exists') { disk = await readDisk(path); continue }
+        if (!written) return false
+        patchTab(id, path, t => saved(t, text))
+        return true
       }
-      const text = editing()?.editContent
-      if (text == null) return true
-      if (!await writeDisk(path, text, !!disk.missing)) return false
-      patchTab(id, path, t => saved(t, text))
-      return true
     }))
   }
   const saveFile = () => saveTab(activeIdRef.current)
@@ -474,13 +497,19 @@ function App() {
       if (!tab || tab.file.path !== path || tab.loading || tab.error || tab.isEditing) return
       const text = line ? toggleTaskAtLine(tab.content, line) : nextContent
       if (text == null) return
-      const disk = await readDisk(path)
-      const conflict = saveConflict(tab, disk, text)
-      if (conflict && !await confirmOverwrite(tab.file.name, conflict)) {
-        patchTab(id, path, t => fromDisk(t, disk))
-        return
+      let disk = await readDisk(path)
+      for (;;) {
+        const conflict = saveConflict(tab, disk, text)
+        if (!conflict) break
+        if (!await confirmOverwrite(tab.file.name, conflict)) {
+          patchTab(id, path, t => fromDisk(t, disk))
+          return
+        }
+        const now = await readDisk(path)
+        if (sameDisk(disk, now)) break
+        disk = now
       }
-      if (await writeDisk(path, text)) patchTab(id, path, t => toggled(t, text))
+      if (await writeDisk(path, text, disk)) patchTab(id, path, t => toggled(t, text))
     }))
   }
 
@@ -495,7 +524,7 @@ function App() {
         if (disk.error != null) { notify(`Couldn't reload ${path}. Your edits are still here.`); return }
         if (!await ask(`Discard your edits to ${tab.file.name} and load the version on disk?`, 'Discard edits')) return
       }
-      if (disk.error == null) seenRef.current.set(path, disk.content)
+      if (disk.error == null) seenRef.current.set(path, disk.raw)
       patchTab(id, path, t => reloaded(t, disk))
     })
   }
@@ -552,7 +581,7 @@ function App() {
       diskRef.current.run(filePath, async () => {
         const disk = await readDisk(filePath)
         if (project === projectRef.current && disk.error == null) {
-          seenRef.current.set(filePath, disk.content)
+          seenRef.current.set(filePath, disk.raw)
         }
         return { filePath, disk }
       })
@@ -613,6 +642,7 @@ function App() {
     setGitInfo({ isRepo: false, branch: null, filesByAbs: new Map(), dirtyCount: 0 })
     setExplorerFocused(false)
     setActiveFocus('explorer')
+    rootPathRef.current = path  // async work reads it before the next render
     setRootPath(path)
     getCurrentWindow().setTitle(`vibe. — ${basenameOf(path)}`)
     const list = addProject(path)
@@ -623,11 +653,30 @@ function App() {
     restoreProjectTabs(path, project)
   }, [activate, commitTabs, restoreProjectTabs])
 
-  const switchProject = useCallback(async (path) => {
-    while (writesRef.current.size) await Promise.all([...writesRef.current])
-    await api.setRoot(path)
-    setSwitcherOpen(false)
-    enterProject(path)
+  // Switching empties the tabs, so it must not take text typed while the folder
+  // was opening: go back and ask. `then` runs once the new project is in.
+  const switchProject = useCallback((path, then) => {
+    const seq = ++switchSeqRef.current
+    // What the caller already decided to drop.
+    const dropped = new Map(tabsRef.current.filter(isTabDirty).map(t => [t.id, t.editContent]))
+    const run = async () => {
+      while (writesRef.current.size) await Promise.all([...writesRef.current])
+      await api.setRoot(path)
+      if (tabsRef.current.some(t => isTabDirty(t) && dropped.get(t.id) !== t.editContent)) {
+        // A later switch compares with the same text and does the asking.
+        if (seq !== switchSeqRef.current) return
+        await api.setRoot(rootPathRef.current)
+        // `background`: a failure is reported here, whether or not it asks.
+        guard(anyTab, () => switchProject(path, then), { onError: () => notifyFolderError(path), background: true })
+        return
+      }
+      setSwitcherOpen(false)
+      enterProject(path)
+      then?.()
+    }
+    const done = run()
+    switchDoneRef.current = done.catch(() => {})
+    return done
   }, [enterProject])
 
   useEffect(() => {
@@ -751,21 +800,31 @@ function App() {
   }
 
   // Carry out a plan from Rust.
-  const applyOpenPlan = async (plan) => {
-    plan.failed.map(failureText).forEach(notify)
-    if (plan.project) {
-      try { await switchProject(plan.project) }
-      catch { notifyFolderError(plan.project); return }
-    }
-    if (!plan.files.length) return
-    const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, plan.files, (file) => newTab(makeTabId(), file))
+  const openPlanFiles = (files) => {
+    if (!files.length) return
+    const { tabs: next, added, activeId: id } = addFileTabs(tabsRef.current, files, (file) => newTab(makeTabId(), file))
     added.forEach(t => navScrollsByTabRef.current.set(t.id, []))
     commitTabs(() => next)
     activate(id)
-    const opened = new Set(plan.files.map(f => f.path))
+    const opened = new Set(files.map(f => f.path))
     setChangedFiles(prev => new Set([...prev].filter(p => !opened.has(p))))
     handleFocusChange('viewer')
     added.forEach(t => syncTab(t.id, t.file.path))
+  }
+  const applyOpenPlan = async (plan) => {
+    plan.failed.map(failureText).forEach(notify)
+    if (!plan.project) return openPlanFiles(plan.files)
+    try { await switchProject(plan.project, () => openPlanFiles(plan.files)) }
+    catch { notifyFolderError(plan.project) }
+  }
+
+  const registeredRoots = () => loadProjects().map(p => p.path)
+  // The same paths planned for the project that is open now.
+  const replan = async (plan) => {
+    const paths = plan.files.length ? plan.files.map(f => f.path) : plan.project ? [plan.project] : []
+    if (!paths.length) return plan
+    const next = await api.takeOpenRequest(registeredRoots(), paths)
+    return { ...next, failed: [...plan.failed, ...next.failed] }
   }
 
   // Handle queued open requests one at a time. While a dialog is up they stay
@@ -776,11 +835,21 @@ function App() {
     openBusyRef.current = true
     try {
       while (!blocked()) {
-        const plan = heldOpenPlanRef.current ?? await api.takeOpenRequest(loadProjects().map(p => p.path))
+        // A plan is only good for the project it was made in: keep that with it.
+        let next = heldOpenPlanRef.current
+          ?? { root: rootPathRef.current, plan: await api.takeOpenRequest(registeredRoots()) }
         heldOpenPlanRef.current = null
-        if (!plan) break
+        if (!next.plan) break
+        // A switch may be under way, or start while the plan is being remade.
+        for (;;) {
+          await switchDoneRef.current
+          const root = rootPathRef.current
+          if (next.root === root) break
+          next = { root, plan: await replan(next.plan) }
+        }
         // Another dialog opened while we were waiting: keep the plan for later.
-        if (blocked()) { heldOpenPlanRef.current = plan; break }
+        if (blocked()) { heldOpenPlanRef.current = next; break }
+        const { plan } = next
         if (needsConfirm(plan, tabsRef.current)) guard(anyTab, () => applyOpenPlan(plan))
         else await applyOpenPlan(plan)
       }
@@ -1002,6 +1071,22 @@ function App() {
   const unsaved = tabs.some(isTabDirty)
   useEffect(() => { api.setUnsaved(unsaved)?.catch(e => console.error('set_unsaved failed:', e)) }, [unsaved])
 
+  // Reloading the webview would drop every editor. Its keys never get there,
+  // even while a dialog or menu owns the keyboard, and any other way of
+  // reloading is questioned while something is unsaved. Closing the window and
+  // quitting destroy it without this event, so they ask only once.
+  useEffect(() => {
+    const onKey = (e) => { if (isReloadKey(e)) e.preventDefault() }
+    const onUnload = (e) => {
+      if (!tabsRef.current.some(isTabDirty)) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('beforeunload', onUnload)
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('beforeunload', onUnload) }
+  }, [])
+
   // Say so once when an edited file disappears.
   useEffect(() => {
     const told = new Set()
@@ -1043,10 +1128,10 @@ function App() {
       if (project !== projectRef.current) return
       const open = tabsRef.current.filter(t => t.file.path === path)
       const known = disk.error == null
-        ? seenRef.current.get(path) === disk.content
+        ? seenRef.current.get(path) === disk.raw
         : open.length > 0 && open.every(t => t.error === disk.error || (disk.missing && t.missing === disk.missing))
       if (!known && !isOwnChange(path, disk)) {
-        if (disk.error == null) seenRef.current.set(path, disk.content)
+        if (disk.error == null) seenRef.current.set(path, disk.raw)
         savedPathsRef.current.delete(path)
         markChanged(path)
       }
@@ -1159,7 +1244,7 @@ function App() {
       setHelpOpen(h => !h)
     }
     else if (e.key === 'Escape') { e.preventDefault(); handleEscapeKeyRef.current() }
-    else if (mod && key === 'r') { e.preventDefault(); refreshAll() }
+    else if (isReloadKey(e)) { e.preventDefault(); refreshAll() }
     else if (matchShortcut(e, 'find') && !panelOpen && selectedFileRef.current && !findTab(activeIdRef.current)?.error && !findTab(activeIdRef.current)?.isEditing && !findTab(activeIdRef.current)?.diffMode) { e.preventDefault(); openSearchRef.current?.() }
     else if (mod && key === 'w') {
       // Tab-aware close: shut the active tab if one is open, otherwise quit the app.

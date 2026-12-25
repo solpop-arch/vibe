@@ -3,6 +3,7 @@ use crate::error::AppError;
 use crate::state::AppState;
 use base64::Engine;
 use serde::Serialize;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::State;
 
@@ -178,20 +179,38 @@ pub fn write_file(
     write_within(&root, &path, &content, create.unwrap_or(false))
 }
 
-/// `create` also writes a file that is gone, as long as its folder is there.
+/// `create` is only for a file that is gone, as long as its folder is there.
+/// It never replaces anything: a file that has come back is a conflict.
 fn write_within(root: &Path, raw: &str, content: &str, create: bool) -> Result<(), AppError> {
-    let target = match validate_path(root, raw, false) {
-        Err(AppError::NotFound) if create => {
-            let new = validate_new_path(root, raw)?;
-            // A link that leads nowhere is still something there.
-            if new.symlink_metadata().is_ok() {
-                return Err(AppError::NotFound);
-            }
-            new
-        }
-        found => found?,
-    };
-    atomic_write(&target, content.as_bytes())?;
+    if !create {
+        atomic_write(&validate_path(root, raw, false)?, content.as_bytes())?;
+        return Ok(());
+    }
+    match validate_path(root, raw, false) {
+        Err(AppError::NotFound) => {}
+        Ok(_) => return Err(AppError::AlreadyExists),
+        Err(e) => return Err(e),
+    }
+    let new = validate_new_path(root, raw)?;
+    // A link that leads nowhere is still something there.
+    if new.symlink_metadata().is_ok() {
+        return Err(AppError::NotFound);
+    }
+    write_new(&new, content.as_bytes())
+}
+
+/// Fails if anything took the name in the meantime. There is no old content to
+/// protect, so the file is written in place; a half-written one is removed.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    let mut file = std::fs::File::create_new(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => AppError::AlreadyExists,
+        _ => e.into(),
+    })?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e.into());
+    }
     Ok(())
 }
 
@@ -631,6 +650,17 @@ mod tests {
             assert!(write_within(&root, &at(&link), "x", true).is_err());
             assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn creating_on_write_never_replaces_a_file_that_is_there() {
+        let d = tmpdir("no-clobber");
+        let file = d.join("a.md");
+        std::fs::write(&file, "came back").unwrap();
+        let err = write_within(&d, file.to_str().unwrap(), "mine", true).unwrap_err();
+        assert_eq!(err.to_string(), "A file or folder with that name already exists");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "came back");
         let _ = std::fs::remove_dir_all(&d);
     }
 

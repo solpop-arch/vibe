@@ -122,13 +122,24 @@ function classifyHref(href) {
   return { kind: 'internal', rel: trimmed }
 }
 
+// Without `.`, `..` and empty segments, so one file always has one tab path.
+// The first segment (the empty one before `/`) is never popped.
+function normalizePath(path) {
+  const [first, ...rest] = path.split('/')
+  const out = [first]
+  for (const part of rest) {
+    if (part === '..') { if (out.length > 1) out.pop() }
+    else if (part && part !== '.') out.push(part)
+  }
+  return out.join('/')
+}
+
 function resolveInternal(rel, fileDirPath, rootPath) {
   const noFrag = rel.split('#')[0]
   const noQuery = noFrag.split('?')[0]
   if (!noQuery) return null
   const decoded = (() => { try { return decodeURIComponent(noQuery) } catch { return noQuery } })()
-  if (decoded.startsWith('/')) return (rootPath || '') + decoded
-  return (fileDirPath || '') + '/' + decoded
+  return normalizePath(decoded.startsWith('/') ? (rootPath || '') + decoded : (fileDirPath || '') + '/' + decoded)
 }
 
 function InternalLink({ href, children, fileDirPath, rootPath, onLinkOpen }) {
