@@ -99,7 +99,6 @@ function App() {
   const [sidebarVisible, setSidebarVisible]     = useState(true)
   const [sidebarWidth, setSidebarWidth]         = useState(() => loadSidebarWidth())
   const [isResizing, setIsResizing]             = useState(false)
-  const [explorerAtRoot, setExplorerAtRoot]     = useState(true)
   const [refreshKey, setRefreshKey]             = useState(0)
   const [theme, setTheme]                       = useState(() => localStorage.getItem('vibe-theme') || 'light')
   const [palette, setPalette]                   = useState(loadPalette)
@@ -1211,7 +1210,7 @@ function App() {
 
       <div style={{ display:'flex', flex:1, overflow:'hidden' }}>
         <div style={{ width: sidebarVisible ? `${sidebarWidth}px` : '0px', opacity: sidebarVisible ? 1 : 0, visibility: sidebarVisible ? 'visible' : 'hidden', display:'flex', flexDirection:'column', flexShrink:0, borderRight: sidebarVisible ? '1px solid var(--border)' : 'none', background:'var(--bg)', overflow:'hidden', transition: isResizing ? 'none' : 'width 0.25s ease-in-out, opacity 0.2s ease-in-out', userSelect:'none', WebkitUserSelect:'none' }}>
-          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} onAtRootChange={setExplorerAtRoot} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
+          <FileExplorer key={rootPath} innerRef={explorerRef} onFocus={focusExplorer} onBlur={blurExplorer} onFileSelect={handleFileSelect} isFocused={activeFocus === 'explorer'} refreshKey={refreshKey} activeFilePath={selectedFile?.path} changedFiles={changedFiles} gitFiles={gitInfo.filesByAbs} gitInfo={gitInfo} header={explorerHeader} initialExpanded={initialExpanded} onExpandedChange={handleExpandedChange} onBeforePathChange={beforePathChange} onPathRemoved={handlePathRemoved} onPathRenamed={handlePathRenamed} onError={notify} onConfirm={ask} />
         </div>
 
         {sidebarVisible && (

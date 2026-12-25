@@ -80,7 +80,7 @@ export default function HelpPanel({ theme, palette, onTheme, onPalette, version,
           </div>
           <button onClick={onClose} aria-label="Close" title="Close (Esc)" style={{ ...PLAIN, width:'24px', height:'24px', color:'var(--muted)', fontSize:'16px' }}>×</button>
         </div>
-        <div tabIndex={0} style={{ overflowY:'auto', padding:'16px 24px', columns:'2 280px', columnGap:'32px' }}>
+        <div tabIndex={0} style={{ flex:'1 1 auto', minHeight:0, overflowY:'auto', padding:'16px 24px', columns:'2 280px', columnGap:'32px' }}>
           {groups().map(([group, list]) => (
             <section key={group} aria-label={group} style={{ breakInside:'avoid', marginBottom:'16px' }}>
               <div style={HEADING}>{group}</div>

@@ -73,7 +73,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
       const data = await api.listFiles('')
       if (data.currentPath) rootPathRef.current = data.currentPath
       setRootItems(data.items || [])
-      onAtRootChange(true)
+      onAtRootChange?.(true)
     } catch (err) { console.error('Failed to fetch root:', err) }
   }, [onAtRootChange])
 
@@ -320,7 +320,7 @@ const FileExplorer = ({ onFileSelect, isFocused, onFocus, onBlur, innerRef, onAt
       )}
 
       {/* Tree */}
-      <div style={{ flex:1, overflowY:'auto', overflowX:'hidden', paddingBottom:'16px' }}>
+      <div role="tree" aria-label="Files" style={{ flex:1, overflowY:'auto', overflowX:'hidden', paddingBottom:'16px' }}>
         {/* New item input at top if creating in root and nothing selected */}
         {naming.active && (naming.type === 'file' || naming.type === 'dir') && naming.parentPath === rootPathRef.current && renderInput(0)}
 

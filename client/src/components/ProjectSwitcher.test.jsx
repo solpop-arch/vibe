@@ -151,6 +151,16 @@ describe('ProjectSwitcher', () => {
     cleanup()
     expect(options(switcher({ projects: twins }))[0].textContent).toBe('app~/a/app')
   })
+  it('⌘⌫ with a query clears the query and removes nothing', () => {
+    const utils = switcher()
+    type(utils, 'mbk')
+    expect(utils.getByRole('combobox').value).toBe('mbk')
+    press('Backspace', { metaKey: true })
+    expect(utils.getByRole('combobox').value).toBe('')
+    expect(utils.onRemove).not.toHaveBeenCalled()
+    press('Backspace', { metaKey: true })
+    expect(utils.onRemove).toHaveBeenCalledTimes(1)
+  })
   it('removes with ⌘⌫ or × at once and can undo it', () => {
     const utils = switcher()
     press('Backspace', { metaKey: true })

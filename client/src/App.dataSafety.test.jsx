@@ -413,7 +413,7 @@ describe('S13 saving and markers', () => {
 
 // The explorer selects the file shown in the viewer.
 const explorerKey = async (key) => {
-  const explorer = screen.getByText('Explorer').parentElement.parentElement
+  const explorer = screen.getByRole('tree', { name: 'Files' }).closest('[tabindex="0"]')
   await act(async () => { explorer.focus() })
   await tick()
   await press(key)
@@ -494,8 +494,9 @@ describe('S15 the dialog holds the keyboard', () => {
 describe('S16 help link', () => {
   it('opens GitHub through the OS', async () => {
     await start()
-    await click('?')
-    await click('github.com/solpop-arch/vibe ↗')
+    await clickButton('Shortcuts and appearance')
+    fireEvent.click(screen.getByRole('link', { name: 'GitHub ↗' }))
+    await tick()
     expect(api.openExternal).toHaveBeenCalledWith('https://github.com/solpop-arch/vibe')
   })
 })

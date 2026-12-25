@@ -146,6 +146,16 @@ describe('StatusBar and HelpPanel', () => {
     expect(onTheme.mock.calls).toEqual([['dark'], ['dark']])
     expect(onPalette).toHaveBeenCalledWith('rust')
   })
+  it('scrolls inside when the list is taller than the window', () => {
+    const utils = help()
+    const dialog = utils.getByRole('dialog')
+    const pane = [...dialog.querySelectorAll('div')].find(el => el.style.overflowY === 'auto')
+    expect(dialog.style.maxHeight).toContain('100vh')
+    expect(dialog.style.overflow).toBe('hidden')
+    expect(pane).toBeTruthy()
+    expect(pane.style.overflowY).toBe('auto')
+    expect(pane.style.minHeight).toBe('0')
+  })
   it('opens the GitHub link through onOpenLink without navigating the page', () => {
     const onOpenLink = vi.fn()
     const utils = help({ onOpenLink })

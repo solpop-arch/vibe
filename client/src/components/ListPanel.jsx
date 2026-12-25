@@ -95,7 +95,8 @@ export default function ListPanel({
     if (mod) {
       if (e.key === 'Backspace') {
         e.stopPropagation()
-        if (!query && onRemove && selected) { e.preventDefault(); remove(selected) }
+        if (query) { setQuery(''); setPicked(undefined) }
+        else if (onRemove && selected) { e.preventDefault(); remove(selected) }
       } else if (e.key.toLowerCase() === 'z' && notice && !query) {
         e.preventDefault(); e.stopPropagation(); notice.onAction()
       }
