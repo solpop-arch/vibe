@@ -272,14 +272,16 @@ function App() {
     })
   }, [readDisk, patchTab])
 
-  // Replace a tab's file. navStrategy: {type:'append'} | {type:'history', newIndex} | {type:'reset'}
+  // Replace a tab's file. navStrategy: {type:'append', scroll?} | {type:'history', newIndex} | {type:'reset'}
   const replaceTabFile = useCallback((id, file, navStrategy) => {
     updateTabById(id, t => {
       let newNav = t.nav
       if (navStrategy?.type === 'append') {
         const truncated = t.nav.stack.slice(0, t.nav.index + 1)
         const scrolls = navScrollsByTabRef.current.get(id) || []
-        navScrollsByTabRef.current.set(id, scrolls.slice(0, truncated.length))
+        const kept = scrolls.slice(0, truncated.length)
+        kept[truncated.length] = navStrategy.scroll
+        navScrollsByTabRef.current.set(id, kept)
         newNav = { stack: [...truncated, file], index: truncated.length }
       } else if (navStrategy?.type === 'history') {
         newNav = { ...t.nav, index: navStrategy.newIndex }
@@ -781,14 +783,13 @@ function App() {
     const id = activeIdRef.current
     guard(isTab(id), () => {
       // Replaces that tab's file in place (used by internal links + back/forward)
-      replaceTabFile(id, action.file, action.fromHistory ? { type: 'history', newIndex: action.newIndex } : { type: 'append' })
+      replaceTabFile(id, action.file, action.fromHistory ? { type: 'history', newIndex: action.newIndex } : { type: 'append', scroll: action.scroll })
       setChangedFiles(prev => { if (!prev.has(action.file.path)) return prev; const n = new Set(prev); n.delete(action.file.path); return n })
       handleFocusChange('viewer')
     })
   }
 
   const handleFileSelect       = useCallback((file) => openOrSwitchToFile(file), [openOrSwitchToFile])
-  const handleLinkOpen         = (file) => changeFile({ file })
   const handleScrollChange     = useCallback((data) => {
     const id = activeIdRef.current
     if (!id) return
@@ -820,6 +821,24 @@ function App() {
     activate(id)
     handleFocusChange('viewer')
   }, [activate, handleFocusChange])
+  const handleLinkOpen         = (file, hash = '') => {
+    if (hash.length < 2 || file.name.split('.').pop() !== 'md') { changeFile({ file }); return }
+    const scroll = { type: 'anchor', hash }
+    const from = findTab(activeIdRef.current)
+    const to = from.file.path === file.path ? from : tabsRef.current.find(t => t.file.path === file.path)
+    // An open editor stays as it is.
+    if (to?.isEditing) { switchToTab(to.id); return }
+    if (!to || to === from) { changeFile({ file, scroll }); return }
+    // Open in another tab: go there, with this document one step back in that tab's history.
+    const { edit: _edit, ...left } = getNavScrolls(from.id)[from.nav.index] ?? {}
+    const at = to.nav.index
+    const scrolls = getNavScrolls(to.id).slice(0, at + 1)
+    scrolls[at + 1] = left
+    scrolls[at + 2] = scroll
+    navScrollsByTabRef.current.set(to.id, scrolls)
+    updateTabById(to.id, t => ({ ...t, diffMode: false, nav: { stack: [...t.nav.stack.slice(0, at + 1), from.file, t.file], index: at + 2 } }))
+    switchToTab(to.id)
+  }
   const switchTabRelative      = (delta) => {
     const ts = tabsRef.current
     if (ts.length < 2) return

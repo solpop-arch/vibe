@@ -137,7 +137,8 @@ function InternalLink({ href, children, fileDirPath, rootPath, onLinkOpen }) {
     const abs = resolveInternal(href, fileDirPath, rootPath)
     if (!abs || !onLinkOpen) return
     const name = abs.split('/').filter(Boolean).pop() || abs
-    onLinkOpen({ path: abs, name, isDirectory: false })
+    const at = href.indexOf('#')
+    onLinkOpen({ path: abs, name, isDirectory: false }, at < 0 ? '' : href.slice(at))
   }
   return (
     <a href={href} onClick={handleClick}
