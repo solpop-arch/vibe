@@ -20,9 +20,9 @@ describe('rankItems', () => {
     expect(rankItems([item('한글 프로젝트')], '프로'.normalize('NFD'))).toHaveLength(1)
   })
   it('finds letters in order in a long name', () => {
-    const items = [item('market-briefing-us'), item('market-briefing-kr')]
-    expect(names(items, 'mbk')).toEqual(['market-briefing-kr'])
-    expect([...rankItems(items, 'mbk')[0].hits]).toEqual([0, 7, 16])
+    const items = [item('weekly-report-us'), item('weekly-report-kr')]
+    expect(names(items, 'wrk')).toEqual(['weekly-report-kr'])
+    expect([...rankItems(items, 'wrk')[0].hits]).toEqual([0, 7, 14])
   })
   it('searches the path too, and a name match beats a path match of the same kind', () => {
     const items = [item('notes.md', 'api/notes.md'), item('api.md', 'docs/api.md')]

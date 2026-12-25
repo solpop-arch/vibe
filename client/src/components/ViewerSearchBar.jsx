@@ -7,7 +7,11 @@ const ViewerSearchBar = ({ inputRef, query, onQueryChange, currentMatchIdx, tota
         value={query}
         onChange={e => onQueryChange(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') { e.preventDefault(); e.shiftKey ? onPrev() : onNext() }
+          if (e.key === 'Enter') {
+            // The Enter that ends a Hangul composition belongs to the input.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            e.preventDefault(); e.shiftKey ? onPrev() : onNext()
+          }
           else if (e.key === 'Escape') {
             e.preventDefault()
             e.stopPropagation()

@@ -566,6 +566,18 @@ describe('Explorer changed dots and folder creation', () => {
     expect(screen.getByRole('treeitem', { name:/main\.js/ }).querySelector('[aria-label="Changed"]')).toBeTruthy()
   })
 
+  it('does not mark doc/ for a change inside docs/', async () => {
+    const custom = {
+      [ROOT]: [d('doc'), d('docs'), f('a.md')],
+      [`${ROOT}/doc`]: [f('a.md', `${ROOT}/doc`)],
+      [`${ROOT}/docs`]: [f('b.md', `${ROOT}/docs`)],
+    }
+    api.listFiles.mockImplementation(async (p) => ({ currentPath: p || ROOT, items: custom[p || ROOT] || [] }))
+    await mount({ changedFiles: new Set([`${ROOT}/docs/b.md`]) })
+    expect(screen.getByText('docs/').closest('[role="treeitem"]').querySelector('[aria-label="Changed"]')).toBeTruthy()
+    expect(screen.getByText('doc/').closest('[role="treeitem"]').querySelector('[aria-label="Changed"]')).toBeNull()
+  })
+
   it('opens a collapsed folder before showing the new-file field for A', async () => {
     await mount()
     expect(screen.getByRole('treeitem', { name:/src/ }).getAttribute('aria-expanded')).toBe('false')

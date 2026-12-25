@@ -119,8 +119,8 @@ describe('ListPanel', () => {
   })
 })
 
-const projects = ['orbit', 'pitfact', 'market-briefing-kr', 'market-briefing-us'].map(n => ({ path: `/Users/demo/code/${n}`, name: n }))
-const [orbit, pitfact, kr] = projects.map(p => p.path)
+const projects = ['orbit', 'comet', 'weekly-report-kr', 'weekly-report-us'].map(n => ({ path: `/Users/demo/code/${n}`, name: n }))
+const [orbit, comet, kr] = projects.map(p => p.path)
 const switcher = (props) => {
   const fns = { onSwitch: vi.fn(), onAddFolder: vi.fn(), onRemove: vi.fn(() => 'token'), onUndo: vi.fn(), onClose: vi.fn() }
   const utils = render(<ProjectSwitcher projects={projects} currentPath={orbit} previousPath={kr} {...fns} {...props} />)
@@ -130,9 +130,9 @@ const switcher = (props) => {
 describe('ProjectSwitcher', () => {
   it('opens on the previous project, in a fixed order, with ⌘ numbers and the current one marked', async () => {
     const utils = switcher()
-    expect(options(utils).map(o => o.textContent)).toEqual(['orbit', 'pitfact', 'market-briefing-kr', 'market-briefing-us'])
-    expect(selected(utils)).toBe('market-briefing-kr')
-    expect(utils.getByRole('listbox').textContent).toBe('orbit✓pitfact⌘2market-briefing-kr×⌘3market-briefing-us⌘4')
+    expect(options(utils).map(o => o.textContent)).toEqual(['orbit', 'comet', 'weekly-report-kr', 'weekly-report-us'])
+    expect(selected(utils)).toBe('weekly-report-kr')
+    expect(utils.getByRole('listbox').textContent).toBe('orbit✓comet⌘2weekly-report-kr×⌘3weekly-report-us⌘4')
     press('Enter'); await settle()
     expect(utils.onSwitch).toHaveBeenCalledWith(kr)
     expect(utils.onClose).toHaveBeenCalled()
@@ -145,16 +145,16 @@ describe('ProjectSwitcher', () => {
   })
   it('filters by name and shows the path where two names are alike', () => {
     const utils = switcher()
-    type(utils, 'mbk')
-    expect(options(utils).map(o => o.textContent)).toEqual(['market-briefing-kr'])
+    type(utils, 'wrk')
+    expect(options(utils).map(o => o.textContent)).toEqual(['weekly-report-kr'])
     const twins = [{ path: '/Users/demo/a/app', name: 'app' }, { path: '/Users/demo/b/app', name: 'app' }]
     cleanup()
     expect(options(switcher({ projects: twins }))[0].textContent).toBe('app~/a/app')
   })
   it('⌘⌫ with a query clears the query and removes nothing', () => {
     const utils = switcher()
-    type(utils, 'mbk')
-    expect(utils.getByRole('combobox').value).toBe('mbk')
+    type(utils, 'wrk')
+    expect(utils.getByRole('combobox').value).toBe('wrk')
     press('Backspace', { metaKey: true })
     expect(utils.getByRole('combobox').value).toBe('')
     expect(utils.onRemove).not.toHaveBeenCalled()
@@ -165,13 +165,13 @@ describe('ProjectSwitcher', () => {
     const utils = switcher()
     press('Backspace', { metaKey: true })
     expect(utils.onRemove).toHaveBeenLastCalledWith(kr)
-    expect(utils.getByRole('status').textContent).toContain('Removed market-briefing-kr')
+    expect(utils.getByRole('status').textContent).toContain('Removed weekly-report-kr')
     fireEvent.click(utils.getByText('Undo'))
     expect(utils.onUndo).toHaveBeenCalledWith('token')
     expect(utils.queryByRole('status')).toBeNull()
-    fireEvent.mouseMove(utils.getByText('pitfact'))
-    fireEvent.click(utils.getByLabelText('Remove pitfact from the list'))
-    expect(utils.onRemove).toHaveBeenLastCalledWith(pitfact)
+    fireEvent.mouseMove(utils.getByText('comet'))
+    fireEvent.click(utils.getByLabelText('Remove comet from the list'))
+    expect(utils.onRemove).toHaveBeenLastCalledWith(comet)
     press('z', { metaKey: true })
     expect(utils.onUndo).toHaveBeenCalledTimes(2)
   })
@@ -181,7 +181,7 @@ describe('ProjectSwitcher', () => {
     expect(utils.getByRole('listbox').textContent).toContain('Folder not found')
     expect(utils.container.textContent).not.toContain('os error')
     expect(utils.onClose).not.toHaveBeenCalled()
-    expect(utils.getByLabelText('Remove market-briefing-kr from the list')).toBeTruthy()
+    expect(utils.getByLabelText('Remove weekly-report-kr from the list')).toBeTruthy()
   })
   it('has Add folder pinned under the list', () => {
     const utils = switcher()
@@ -191,16 +191,16 @@ describe('ProjectSwitcher', () => {
   it('the header button, the sidebar line and the collapsed lead report presses', () => {
     const f = { toggle: vi.fn(), changes: vi.fn(), file: vi.fn(), help: vi.fn(), expand: vi.fn() }
     const utils = render(<>
-      <SidebarHeader name="market-briefing-kr" branch="main" changedCount={3} onToggle={f.toggle} onShowChanged={f.changes} onNewFile={f.file} onHelp={f.help} />
+      <SidebarHeader name="weekly-report-kr" branch="main" changedCount={3} onToggle={f.toggle} onShowChanged={f.changes} onNewFile={f.file} onHelp={f.help} />
       <CollapsedLead name="orbit" onToggle={f.toggle} onExpand={f.expand} />
     </>)
-    fireEvent.click(utils.getByLabelText('Switch project: market-briefing-kr'))
+    fireEvent.click(utils.getByLabelText('Switch project: weekly-report-kr'))
     fireEvent.click(utils.getByText('3 changed'))
     fireEvent.click(utils.getByLabelText('New file'))
     fireEvent.click(utils.getByLabelText('Shortcuts and appearance'))
     fireEvent.click(utils.getByLabelText('Show sidebar'))
     expect([f.toggle, f.changes, f.file, f.help, f.expand].map(m => m.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
-    expect(utils.getByLabelText('Switch project: market-briefing-kr').textContent).toBe('market-briefing-kr▾')
+    expect(utils.getByLabelText('Switch project: weekly-report-kr').textContent).toBe('weekly-report-kr▾')
   })
   it('a press on its own button does not count as outside', () => {
     const onClose = vi.fn()

@@ -34,7 +34,7 @@ On macOS, open the DMG and drag the app to your Applications folder.
 
 **Browse and edit files** — Explore your project as a file tree. Markdown is rendered, code is syntax-highlighted. Edit and save in place.
 
-**See AI changes in real time** — When an AI CLI like Claude Code modifies a file, vibe auto-refreshes. If you're editing, it shows a "changed externally" badge instead of overwriting your work.
+**See AI changes in real time** — When an AI CLI like Claude Code modifies a file, vibe auto-refreshes. If you're editing, it tells you the file changed on disk and keeps your text.
 
 **Git diff** — See which files changed with status badges. View diffs inline or side-by-side.
 
@@ -85,7 +85,7 @@ On Windows and Linux `⌘` is `Ctrl`. Press `?` in the app to see this list.
 | `⌘P` | Anywhere | Open a file by name or path |
 | `⌘⇧D` | Anywhere | Show changed files, and go back |
 | `⌥⌘↓` / `⌥⌘↑` | Anywhere | Next / previous changed file |
-| `⌃Tab` / `⌃⇧Tab` | Anywhere | Next / previous tab |
+| `⌃Tab` / `⌃⇧Tab`, `⌥⌘→` / `⌥⌘←` | Anywhere | Next / previous tab |
 | `⌘W` / `⌘⇧T` | Anywhere | Close tab (quits when none is open) / Reopen closed tab |
 | `⌘[` / `⌘]` | Anywhere | Back / Forward |
 | `⌘B` / `⌘⇧E` | Anywhere | Show or hide the sidebar / Go to the file tree |
